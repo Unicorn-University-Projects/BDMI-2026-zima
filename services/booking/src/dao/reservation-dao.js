@@ -1,5 +1,6 @@
 import pool, { useMemory } from "../db.js";
 import memoryStore from "./memory-store.js";
+import { getPragueDateTime, hasSlotEnded } from "../utils/slot.js";
 const ACTIVE_STATES = ["created", "confirmed"];
 const ACTIVE_SLOT_INDEX = "uq_reservations_active_slot";
 
@@ -172,6 +173,31 @@ async function listActiveBySportsGroundAndDate(sportsGroundId, date) {
   return listActiveBySportsGroundListAndDateRange([sportsGroundId], date, date);
 }
 
+async function updateStateToCompleted(now) {
+  if (useMemory) {
+    let completedCount = 0;
+    for (const item of memoryStore.state.reservations.values()) {
+      if (item.state === "confirmed" && hasSlotEnded(item.date, item.startTime, now)) {
+        item.state = "completed";
+        item.updatedAt = new Date().toISOString();
+        completedCount += 1;
+      }
+    }
+    return completedCount;
+  }
+
+  const { date, time } = getPragueDateTime(now);
+  const [result] = await pool.execute(
+    `UPDATE reservations
+     SET state = 'completed'
+     WHERE state = 'confirmed'
+       AND \`date\` <= ?
+       AND TIMESTAMP(\`date\`, startTime) + INTERVAL 1 HOUR <= TIMESTAMP(?, ?)`,
+    [date, date, time],
+  );
+  return result.affectedRows;
+}
+
 export { SlotTakenError };
 
 export default {
@@ -180,4 +206,5 @@ export default {
   getActiveBySlot,
   listActiveBySportsGroundAndDate,
   listActiveBySportsGroundListAndDateRange,
+  updateStateToCompleted,
 };

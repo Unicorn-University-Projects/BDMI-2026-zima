@@ -28,7 +28,7 @@ function dayOfWeekFromDate(date) {
   return jsDay === 0 ? 7 : jsDay;
 }
 
-function getPragueNow(now) {
+function getPragueDateTime(now) {
   const parts = Object.fromEntries(
     pragueDateTimeFormat.formatToParts(now).map((part) => [part.type, part.value]),
   );
@@ -39,8 +39,13 @@ function getPragueNow(now) {
 }
 
 function isSlotInPast(date, startTime, now = new Date()) {
-  const pragueNow = getPragueNow(now);
+  const pragueNow = getPragueDateTime(now);
   return date < pragueNow.date || (date === pragueNow.date && startTime <= pragueNow.time);
+}
+
+function hasSlotEnded(date, startTime, now = new Date()) {
+  const pragueNow = getPragueDateTime(now);
+  return date < pragueNow.date || (date === pragueNow.date && addOneHour(startTime) <= pragueNow.time);
 }
 
 function isWithinOpeningHours(dayHours, startTime) {
@@ -76,6 +81,8 @@ function resolveSlotPrice(priceList, dayOfWeek, startTime) {
 export {
   addOneHour,
   dayOfWeekFromDate,
+  getPragueDateTime,
+  hasSlotEnded,
   isSlotInPast,
   isWithinOpeningHours,
   resolveSlotPrice,
