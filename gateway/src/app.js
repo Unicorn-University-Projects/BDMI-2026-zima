@@ -1,7 +1,9 @@
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
+import { fileURLToPath } from "node:url";
 import { createProxyMiddleware } from "http-proxy-middleware";
+import swaggerUi from "swagger-ui-express";
 import permissions from "./permissions.js";
 import authenticate from "./middleware/authenticate.js";
 import authorize from "./middleware/authorize.js";
@@ -16,6 +18,16 @@ app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:5173" }));
 app.get("/health", (req, res) => {
   res.json({ status: "ok", service: SERVICE_NAME });
 });
+
+// Dokumentace API – veřejná, proto před ověřením tokenu.
+app.get("/swagger/openapi.yaml", (req, res) => {
+  res.type("application/yaml").sendFile(fileURLToPath(new URL("./openapi.yaml", import.meta.url)));
+});
+app.use(
+  "/swagger",
+  swaggerUi.serve,
+  swaggerUi.setup(null, { swaggerOptions: { url: "/swagger/openapi.yaml", persistAuthorization: true } }),
+);
 
 app.use(authenticate, authorize, forwardUser);
 
