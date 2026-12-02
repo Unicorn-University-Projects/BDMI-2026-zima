@@ -59,6 +59,8 @@ cd BDMI-2026-zima
 
 Frontend komunikuje **pouze s gateway** na `http://localhost:4000`. Gateway požadavky přeposílá podle první části cesty, například `/auth/user/register` jde na Auth service jako `/user/register`, `/venue/venue/list` jde na Venue service jako `/venue/list`. Seznam povolených příkazů a rolí je v [gateway/src/permissions.js](gateway/src/permissions.js).
 
+Popis API (OpenAPI 3.1) je v [gateway/src/openapi.yaml](gateway/src/openapi.yaml) a po spuštění gateway je k prohlížení ve Swagger UI na <http://localhost:4000/swagger>. Token z `signIn` vložte přes tlačítko **Authorize**. Při přidání nového příkazu doplňte i `openapi.yaml`, jinak selže test v `gateway/test/openapi.test.js`.
+
 ---
 
 ## 4. Konfigurace

@@ -1,0 +1,808 @@
+openapi: 3.1.0
+info:
+  title: Rezervace sportovišť – API
+  version: 1.0.0
+  description: |
+    Veřejné API aplikace. Všechny požadavky jdou přes gateway, která ověří token
+    a podle `permissions.js` pustí požadavek do služby (auth, venue, booking).
+
+    **Přihlášení v Swaggeru:** zavolejte `/auth/user/signIn`, zkopírujte `token`
+    z odpovědi a vložte ho přes tlačítko **Authorize**.
+
+    **Profily** (`x-profiles` u každého příkazu):
+    - `Public` – bez tokenu,
+    - `Authenticated` – jakýkoli přihlášený uživatel s rolí,
+    - `Athlete` / `Operator` – jen sportovec / provozovatel.
+
+    Uživatel bez zvolené role smí volat jen `auth/user/getMe` a `auth/user/setRole`,
+    ostatní chráněné příkazy vrátí 403 `user/roleNotSet`.
+
+    Chyby mají vždy tvar `{ code, message, params }`. Neznámé klíče ve vstupu
+    nezpůsobí chybu, odpověď ale obsahuje `warnings` s kódem `…/unsupportedKeys`.
+servers:
+  - url: /
+    description: Gateway (stejný původ jako Swagger)
+tags:
+  - name: auth
+    description: Registrace, přihlášení a účet uživatele
+  - name: venue
+    description: Areály a sportoviště provozovatele
+  - name: booking
+    description: Vyhledávání volných termínů a rezervace
+
+paths:
+  # ---------- auth ----------
+  /auth/user/register:
+    post:
+      tags: [auth]
+      summary: Registrace e-mailem a heslem
+      x-profiles: [Public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, surName, email, password, role, termsAccepted]
+              properties:
+                firstName: { type: string, minLength: 1, maxLength: 100 }
+                surName: { type: string, minLength: 1, maxLength: 100 }
+                email: { type: string, format: email, maxLength: 255 }
+                password: { type: string, minLength: 8, maxLength: 72 }
+                role: { $ref: "#/components/schemas/Role" }
+                termsAccepted: { type: boolean, const: true }
+      responses:
+        "200": { $ref: "#/components/responses/TokenAndUser" }
+        "400": { $ref: "#/components/responses/AuthInvalidDtoIn" }
+        "409": { description: "`user/register/emailAlreadyExists`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /auth/user/signIn:
+    post:
+      tags: [auth]
+      summary: Přihlášení e-mailem a heslem
+      description: Po 5 neúspěšných pokusech na e-mail (nebo 20 na IP) za 15 minut vrací 429.
+      x-profiles: [Public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 255 }
+                password: { type: string, minLength: 1, maxLength: 72 }
+      responses:
+        "200": { $ref: "#/components/responses/TokenAndUser" }
+        "400": { $ref: "#/components/responses/AuthInvalidDtoIn" }
+        "401": { description: "`user/signIn/invalidCredentials`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "`user/signIn/tooManyAttempts`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /auth/user/signInWithProvider:
+    post:
+      tags: [auth]
+      summary: Přihlášení přes Google nebo Microsoft (OIDC, PKCE)
+      description: |
+        FE pošle autorizační kód z přesměrování. Nový uživatel se založí bez role
+        a musí ji doplnit přes `setRole`.
+      x-profiles: [Public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, code, codeVerifier, nonce]
+              properties:
+                provider: { type: string, enum: [google, microsoft] }
+                code: { type: string, minLength: 1, maxLength: 2048 }
+                codeVerifier: { type: string, minLength: 43, maxLength: 128 }
+                nonce: { type: string, minLength: 1, maxLength: 255 }
+      responses:
+        "200": { $ref: "#/components/responses/TokenAndUser" }
+        "400": { description: "`user/signInWithProvider/invalidDtoIn`, `…/providerNotSupported`, `…/emailNotAvailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: "`user/signInWithProvider/providerAuthFailed`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`user/signInWithProvider/emailAlreadyRegistered`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /auth/user/requestPasswordReset:
+    post:
+      tags: [auth]
+      summary: Žádost o odkaz pro obnovu hesla
+      description: Odpověď je stejná, ať účet existuje, nebo ne. Odkaz platí 1 hodinu.
+      x-profiles: [Public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 255 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/AuthInvalidDtoIn" }
+
+  /auth/user/resetPassword:
+    post:
+      tags: [auth]
+      summary: Nastavení nového hesla přes odkaz z e-mailu
+      x-profiles: [Public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string, pattern: "^[0-9a-f]{64}$" }
+                newPassword: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "200": { $ref: "#/components/responses/PasswordChanged" }
+        "400": { description: "`user/resetPassword/invalidDtoIn`, `user/resetPassword/invalidResetLink`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /auth/user/getMe:
+    get:
+      tags: [auth]
+      summary: Profil přihlášeného uživatele
+      x-profiles: [Authenticated]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/User"
+                  - type: object
+                    properties:
+                      notificationSettings: { type: [object, "null"] }
+                      hasPassword: { type: boolean }
+                      passwordChangedAt: { type: [string, "null"], format: date-time }
+                      authProviders: { type: array, items: { type: object } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /auth/user/setRole:
+    post:
+      tags: [auth]
+      summary: Doplnění role po prvním přihlášení přes poskytovatele
+      description: Vrací nový token s rolí. Roli nejde později změnit.
+      x-profiles: [Authenticated]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, termsAccepted]
+              properties:
+                role: { $ref: "#/components/schemas/Role" }
+                termsAccepted: { type: boolean, const: true }
+      responses:
+        "200": { $ref: "#/components/responses/TokenAndUser" }
+        "400": { $ref: "#/components/responses/AuthInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`user/setRole/roleAlreadySet`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /auth/user/setPassword:
+    post:
+      tags: [auth]
+      summary: Změna nebo první nastavení hesla
+      description: "`currentPassword` je povinné, pokud už uživatel heslo má."
+      x-profiles: [Authenticated]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newPassword]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 72 }
+                newPassword: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "200": { $ref: "#/components/responses/PasswordChanged" }
+        "400": { description: "`user/setPassword/invalidDtoIn`, `user/setPassword/invalidCurrentPassword`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- venue: areály ----------
+  /venue/venue/create:
+    post:
+      tags: [venue]
+      summary: Založení areálu
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VenueInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Venue" }
+        "400": { $ref: "#/components/responses/VenueInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "`venue/create/venueAlreadyExists`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /venue/venue/list:
+    get:
+      tags: [venue]
+      summary: Areály přihlášeného provozovatele
+      x-profiles: [Operator]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemList: { type: array, items: { $ref: "#/components/schemas/Venue" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /venue/venue/get:
+    get:
+      tags: [venue]
+      summary: Detail areálu
+      x-profiles: [Authenticated]
+      parameters:
+        - { $ref: "#/components/parameters/IdQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/Venue" }
+        "400": { $ref: "#/components/responses/VenueInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /venue/venue/update:
+    put:
+      tags: [venue]
+      summary: Úprava areálu
+      description: Přijímá i `PATCH` se stejným tělem. Upravit smí jen vlastník areálu.
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  required: [id]
+                  properties:
+                    id: { type: string, format: uuid }
+                - $ref: "#/components/schemas/VenueInput"
+      responses:
+        "200": { $ref: "#/components/responses/Venue" }
+        "400": { $ref: "#/components/responses/VenueInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`venue/update/venueAlreadyExists`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /venue/venue/delete:
+    delete:
+      tags: [venue]
+      summary: Smazání areálu
+      description: Areál se sportovišti nejde smazat. `id` lze poslat v query i v těle.
+      x-profiles: [Operator]
+      parameters:
+        - { $ref: "#/components/parameters/IdQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/Venue" }
+        "400": { $ref: "#/components/responses/VenueInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`venue/hasSportsGrounds`, `venue/cannotDeleteReferenced`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  # ---------- venue: sportoviště ----------
+  /venue/sportsGround/create:
+    post:
+      tags: [venue]
+      summary: Založení sportoviště v areálu
+      description: Sport se zadá přes `sportId` nebo `sportCode`. Nové sportoviště je neaktivní.
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  required: [venueId]
+                  properties:
+                    venueId: { type: string, format: uuid }
+                - $ref: "#/components/schemas/SportsGroundInput"
+      responses:
+        "201": { $ref: "#/components/responses/SportsGround" }
+        "400": { $ref: "#/components/responses/SportsGroundInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`sportsGround/create/sportsGroundAlreadyExists`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /venue/sportsGround/list:
+    get:
+      tags: [venue]
+      summary: Sportoviště areálu
+      description: Vlastník areálu vidí i neaktivní sportoviště, ostatní jen aktivní.
+      x-profiles: [Authenticated]
+      parameters:
+        - in: query
+          name: venueId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemList: { type: array, items: { $ref: "#/components/schemas/SportsGround" } }
+        "400": { $ref: "#/components/responses/SportsGroundInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /venue/sportsGround/get:
+    get:
+      tags: [venue]
+      summary: Detail sportoviště
+      description: Neaktivní sportoviště vidí jen vlastník areálu, ostatním vrací 404.
+      x-profiles: [Authenticated]
+      parameters:
+        - { $ref: "#/components/parameters/IdQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/SportsGround" }
+        "400": { $ref: "#/components/responses/SportsGroundInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /venue/sportsGround/update:
+    put:
+      tags: [venue]
+      summary: Úprava sportoviště
+      description: |
+        Přijímá i `PATCH` se stejným tělem. Aktivovat (`status: active`) jde jen
+        sportoviště s nastavenou otevírací dobou a ceníkem.
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  required: [id]
+                  properties:
+                    id: { type: string, format: uuid }
+                - $ref: "#/components/schemas/SportsGroundInput"
+      responses:
+        "200": { $ref: "#/components/responses/SportsGround" }
+        "400": { $ref: "#/components/responses/SportsGroundInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`sportsGround/update/sportsGroundAlreadyExists`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /venue/sportsGround/delete:
+    delete:
+      tags: [venue]
+      summary: Smazání sportoviště
+      description: "`id` lze poslat v query i v těle."
+      x-profiles: [Operator]
+      parameters:
+        - { $ref: "#/components/parameters/IdQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/SportsGround" }
+        "400": { $ref: "#/components/responses/SportsGroundInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`sportsGround/cannotDeleteReferenced`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /venue/sportsGround/setOpeningHoursAndPriceList:
+    post:
+      tags: [venue]
+      summary: Nastavení otevírací doby a ceníku
+      description: |
+        Přijímá i `PUT`. Otevírací doba musí obsahovat všech 7 dní (1 = pondělí),
+        aspoň jeden otevřený. Časy jsou celé hodiny (`HH:00`, konec až `24:00`).
+        Ceny 1–99 999 Kč, nejvýš 2 desetinná místa. Špička musí ležet v otevírací době.
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sportsGroundId, openingHours, priceList]
+              properties:
+                sportsGroundId: { type: string, format: uuid }
+                openingHours:
+                  type: array
+                  minItems: 7
+                  maxItems: 7
+                  items: { $ref: "#/components/schemas/OpeningHour" }
+                priceList: { $ref: "#/components/schemas/PriceList" }
+      responses:
+        "200": { $ref: "#/components/responses/SportsGround" }
+        "400": { description: "`sportsGround/invalidDtoIn`, `sportsGround/invalidOpeningHours`, `sportsGround/invalidPeakTime`, `sportsGround/peakOutsideOpeningHours`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- booking ----------
+  /booking/sportsGround/search:
+    get:
+      tags: [booking]
+      summary: Vyhledání sportovišť s volným termínem (US-01)
+      description: |
+        Vrací aktivní sportoviště daného sportu ve městě, která mají ve zvolený den
+        aspoň jeden volný slot. Když žádné nemá, `nextAvailableDate` obsahuje
+        nejbližší den s volnem (max. 14 dní dopředu).
+      x-profiles: [Athlete]
+      parameters:
+        - { in: query, name: sportCode, required: true, schema: { type: string, minLength: 1, maxLength: 30 } }
+        - { in: query, name: city, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { $ref: "#/components/parameters/DateQuery" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date: { type: string, format: date }
+                  nextAvailableDate: { type: [string, "null"], format: date }
+                  itemList:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sportsGround:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            name: { type: string }
+                            surface: { type: string }
+                            coverType: { $ref: "#/components/schemas/CoverType" }
+                            sport:
+                              type: object
+                              properties:
+                                code: { type: string }
+                                name: { type: string }
+                        venue:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            name: { type: string }
+                            street: { type: string }
+                            city: { type: string }
+                        freeSlotCount: { type: integer }
+                        priceFrom: { type: [number, "null"] }
+                        averageRating: { type: [number, "null"] }
+                        ratingCount: { type: integer }
+        "400": { description: "`sportsGround/invalidDtoIn`, `sportsGround/dateInPast`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /booking/sportsGround/getAvailability:
+    get:
+      tags: [booking]
+      summary: Hodinové sloty sportoviště pro zvolený den (US-02)
+      description: Sportovci neaktivní sportoviště nevidí (404).
+      x-profiles: [Authenticated]
+      parameters:
+        - { in: query, name: sportsGroundId, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/DateQuery" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sportsGround:
+                    type: object
+                    properties:
+                      id: { type: string, format: uuid }
+                      name: { type: string }
+                      venueId: { type: string, format: uuid }
+                      status: { $ref: "#/components/schemas/SportsGroundStatus" }
+                  date: { type: string, format: date }
+                  dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+                  isClosed: { type: boolean }
+                  slotList:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startTime: { type: string, example: "17:00" }
+                        endTime: { type: string, example: "18:00" }
+                        price: { type: number }
+                        isPeak: { type: boolean }
+                        status: { type: string, enum: [free, occupied, past] }
+        "400": { description: "`sportsGround/invalidDtoIn`, `sportsGround/dateInPast`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /booking/reservation/create:
+    post:
+      tags: [booking]
+      summary: Rezervace hodinového slotu (US-03)
+      description: Cena se dopočítá z ceníku sportoviště. Nová rezervace je ve stavu `created`.
+      x-profiles: [Athlete]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sportsGroundId, date, startTime]
+              properties:
+                sportsGroundId: { type: string, format: uuid }
+                date: { type: string, format: date }
+                startTime: { type: string, pattern: "^([01]\\d|2[0-3]):00$", example: "17:00" }
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Vytvořeno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reservation: { $ref: "#/components/schemas/Reservation" }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "400": { description: "`reservation/invalidDtoIn`, `reservation/create/slotInPast`, `reservation/create/outsideOpeningHours`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "`reservation/create/sportsGroundNotAvailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`reservation/create/slotUnavailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token z `signIn`, `register`, `signInWithProvider` nebo `setRole`.
+
+  parameters:
+    IdQuery:
+      in: query
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+    DateQuery:
+      in: query
+      name: date
+      required: true
+      description: Den ve formátu `YYYY-MM-DD`, nesmí být v minulosti.
+      schema: { type: string, format: date }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, params]
+      properties:
+        code: { type: string, example: "user/forbidden" }
+        message: { type: string }
+        params: { type: object }
+    Warnings:
+      type: array
+      description: Jen pokud vstup obsahoval nepodporované klíče.
+      items:
+        type: object
+        properties:
+          code: { type: string, example: "venue/create/unsupportedKeys" }
+          message: { type: string }
+          params:
+            type: object
+            properties:
+              unsupportedKeyList: { type: array, items: { type: string } }
+    Role:
+      type: string
+      enum: [athlete, operator]
+    CoverType:
+      type: string
+      enum: [indoor, outdoor]
+    SportsGroundStatus:
+      type: string
+      enum: [inactive, active]
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        surName: { type: string }
+        phoneNumber: { type: [string, "null"] }
+        role: { oneOf: [{ $ref: "#/components/schemas/Role" }, { type: "null" }] }
+        termsAcceptedAt: { type: [string, "null"], format: date-time }
+    VenueInput:
+      type: object
+      required: [name, street, streetNumber, city, emailAddress, phoneNumber]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        street: { type: string, minLength: 1, maxLength: 100 }
+        streetNumber: { type: string, minLength: 1, maxLength: 20 }
+        city: { type: string, minLength: 1, maxLength: 100 }
+        emailAddress: { type: string, format: email, maxLength: 255 }
+        phoneNumber: { type: string, pattern: "^\\+?[\\d\\s()-]{9,20}$", description: Aspoň 9 číslic. }
+        operatorNote: { type: string, maxLength: 500, description: Poznámka pro sportovce. }
+    Venue:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        operatorId: { type: string, format: uuid }
+        name: { type: string }
+        street: { type: string }
+        streetNumber: { type: string }
+        city: { type: string }
+        noteForAthletes: { type: [string, "null"] }
+        email: { type: string, format: email }
+        phone: { type: string }
+        sportsFieldsCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SportsGroundInput:
+      type: object
+      required: [name, surface, coverType]
+      description: Povinné je `sportId` nebo `sportCode`.
+      properties:
+        sportId: { type: string, format: uuid }
+        sportCode: { type: string, minLength: 1, maxLength: 30, example: tennis }
+        name: { type: string, minLength: 1, maxLength: 150 }
+        surface: { type: string, minLength: 1, maxLength: 50 }
+        coverType: { $ref: "#/components/schemas/CoverType" }
+        status: { $ref: "#/components/schemas/SportsGroundStatus" }
+    OpeningHour:
+      type: object
+      required: [dayOfWeek]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        isClosed: { type: boolean }
+        openFrom: { type: [string, "null"], example: "08:00" }
+        openTo: { type: [string, "null"], example: "22:00" }
+    PriceList:
+      type: object
+      required: [basePrice]
+      properties:
+        basePrice: { type: number, minimum: 1, maximum: 99999 }
+        regularPrice: { type: number, description: Totéž co `basePrice` (zpětná kompatibilita). }
+        hasPeak: { type: boolean }
+        peakPrice: { type: [number, "null"], minimum: 1, maximum: 99999 }
+        peakDays: { type: array, items: { type: integer, minimum: 1, maximum: 7 }, uniqueItems: true }
+        peakFrom: { type: [string, "null"], example: "17:00" }
+        peakTo: { type: [string, "null"], example: "21:00" }
+    SportsGround:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        venueId: { type: string, format: uuid }
+        sportId: { type: string, format: uuid }
+        sportCode: { type: [string, "null"] }
+        sportName: { type: [string, "null"] }
+        name: { type: string }
+        surface: { type: string }
+        coverType: { $ref: "#/components/schemas/CoverType" }
+        status: { $ref: "#/components/schemas/SportsGroundStatus" }
+        regularPrice: { type: [number, "null"] }
+        peakPrice: { type: [number, "null"] }
+        priceList: { oneOf: [{ $ref: "#/components/schemas/PriceList" }, { type: "null" }] }
+        openingHours: { type: array, items: { $ref: "#/components/schemas/OpeningHour" } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Reservation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sportsGroundId: { type: string, format: uuid }
+        athleteId: { type: string, format: uuid }
+        date: { type: string, format: date }
+        startTime: { type: string, example: "17:00" }
+        endTime: { type: string, example: "18:00" }
+        price: { type: number }
+        isPeak: { type: boolean }
+        state: { type: string, enum: [created, confirmed, cancelled, completed] }
+        note: { type: [string, "null"] }
+        rejectionReason: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: [string, "null"], format: date-time }
+
+  responses:
+    TokenAndUser:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              token: { type: string, description: "JWT (RS256) pro hlavičku `Authorization: Bearer …`" }
+              user: { $ref: "#/components/schemas/User" }
+              warnings: { $ref: "#/components/schemas/Warnings" }
+    PasswordChanged:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              hasPassword: { type: boolean, const: true }
+              passwordChangedAt: { type: string, format: date-time }
+              warnings: { $ref: "#/components/schemas/Warnings" }
+    Venue:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              venue: { $ref: "#/components/schemas/Venue" }
+              warnings: { $ref: "#/components/schemas/Warnings" }
+    SportsGround:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              sportsGround: { $ref: "#/components/schemas/SportsGround" }
+              warnings: { $ref: "#/components/schemas/Warnings" }
+    AuthInvalidDtoIn:
+      description: "`user/<příkaz>/invalidDtoIn`, v `params.validationErrors` jsou chyby ajv"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    VenueInvalidDtoIn:
+      description: "`venue/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    SportsGroundInvalidDtoIn:
+      description: "`sportsGround/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthenticated:
+      description: "`user/unauthenticated` – chybí nebo neplatí token"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: "`user/forbidden` (nemáte oprávnění nebo nejste vlastník) nebo `user/roleNotSet`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: "`…/notFound` – záznam neexistuje"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+security:
+  - bearerAuth: []

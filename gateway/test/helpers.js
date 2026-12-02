@@ -124,5 +124,5 @@ export async function startGateway() {
     await Promise.all(Object.values(services).map((service) => service.close()));
   }
 
-  return { keys, tokenFor, call, close };
+  return { url: gateway.url, keys, tokenFor, call, close };
 }
