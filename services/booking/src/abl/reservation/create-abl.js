@@ -7,6 +7,7 @@ import {
   addOneHour,
   dayOfWeekFromDate,
   isSlotInPast,
+  isValidPragueLocalDateTime,
   isWithinOpeningHours,
   resolveSlotPrice,
 } from "../../utils/slot.js";
@@ -88,6 +89,14 @@ async function createAbl(req, res) {
         code: "reservation/create/sportsGroundNotAvailable",
         message: "Sportoviště neexistuje nebo není aktivní.",
         params: { sportsGroundId: dtoIn.sportsGroundId },
+      });
+    }
+
+    if (!isValidPragueLocalDateTime(dtoIn.date, dtoIn.startTime)) {
+      return res.status(400).json({
+        code: "reservation/create/invalidLocalTime",
+        message: "Zvolený čas v tento den neexistuje z důvodu změny času.",
+        params: { date: dtoIn.date, startTime: dtoIn.startTime },
       });
     }
 
