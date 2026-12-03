@@ -577,11 +577,140 @@ paths:
                 properties:
                   reservation: { $ref: "#/components/schemas/Reservation" }
                   warnings: { $ref: "#/components/schemas/Warnings" }
-        "400": { description: "`reservation/invalidDtoIn`, `reservation/create/slotInPast`, `reservation/create/outsideOpeningHours`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "400": { description: "`reservation/invalidDtoIn`, `reservation/create/invalidLocalTime` (čas neexistuje kvůli změně času), `reservation/create/slotInPast`, `reservation/create/outsideOpeningHours`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "`reservation/create/sportsGroundNotAvailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "`reservation/create/slotUnavailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /booking/reservation/get:
+    get:
+      tags: [booking]
+      summary: Detail rezervace
+      description: |
+        Sportovec vidí jen své rezervace, provozovatel jen rezervace sportovišť ve svých areálech.
+        Přijímá i `POST` s `id` v těle.
+      x-profiles: [Athlete, Operator]
+      parameters:
+        - { $ref: "#/components/parameters/IdQuery" }
+      responses:
+        "200": { $ref: "#/components/responses/Reservation" }
+        "400": { $ref: "#/components/responses/ReservationInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /booking/reservation/listByVenue:
+    get:
+      tags: [booking]
+      summary: Rezervace areálu provozovatele (US-09)
+      description: |
+        Rezervace všech sportovišť areálu, seřazené podle data a začátku. Volitelně
+        filtr podle stavu a rozsahu dat. Přijímá i `POST` se stejnými poli v těle.
+      x-profiles: [Operator]
+      parameters:
+        - { in: query, name: venueId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: state, schema: { $ref: "#/components/schemas/ReservationState" } }
+        - { in: query, name: dateFrom, schema: { type: string, format: date } }
+        - { in: query, name: dateTo, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemList:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/Reservation"
+                        - type: object
+                          properties:
+                            sportsGroundName: { type: [string, "null"] }
+                            athleteFirstName: { type: [string, "null"] }
+                            athleteSurName: { type: [string, "null"] }
+                            athletePhoneNumber: { type: [string, "null"] }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "400": { $ref: "#/components/responses/ReservationInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /booking/reservation/confirm:
+    post:
+      tags: [booking]
+      summary: Potvrzení rezervace provozovatelem (US-09)
+      description: Jen rezervace ve stavu `created`, ta přejde do `confirmed`.
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, format: uuid }
+      responses:
+        "200": { $ref: "#/components/responses/Reservation" }
+        "400": { $ref: "#/components/responses/ReservationInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`reservation/confirm/invalidState`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /booking/reservation/reject:
+    post:
+      tags: [booking]
+      summary: Zamítnutí rezervace provozovatelem (US-09)
+      description: Jen rezervace ve stavu `created`, ta přejde do `cancelled` s důvodem zamítnutí.
+      x-profiles: [Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, rejectionReason]
+              properties:
+                id: { type: string, format: uuid }
+                rejectionReason: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200": { $ref: "#/components/responses/Reservation" }
+        "400": { $ref: "#/components/responses/ReservationInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`reservation/reject/invalidState`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /booking/reservation/cancel:
+    post:
+      tags: [booking]
+      summary: Zrušení rezervace (US-05, US-09)
+      description: |
+        Zrušit jde rezervaci ve stavu `created` nebo `confirmed`, ta přejde do `cancelled`.
+        - **Sportovec** ruší jen svou rezervaci, nejpozději 24 hodin před začátkem.
+        - **Provozovatel** ruší rezervace ve svých areálech a musí uvést `rejectionReason`.
+      x-profiles: [Athlete, Operator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, format: uuid }
+                rejectionReason: { type: string, maxLength: 200, description: Povinné pro provozovatele. }
+      responses:
+        "200": { $ref: "#/components/responses/Reservation" }
+        "400": { $ref: "#/components/responses/ReservationInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`reservation/cancel/invalidState`, `reservation/cancel/tooLate` (sportovec méně než 24 h před začátkem)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
 components:
   securitySchemes:
@@ -633,6 +762,10 @@ components:
     SportsGroundStatus:
       type: string
       enum: [inactive, active]
+    ReservationState:
+      type: string
+      enum: [created, confirmed, cancelled, completed]
+      description: "`created` čeká na potvrzení, `confirmed` potvrzená, `cancelled` zrušená nebo zamítnutá, `completed` proběhlá."
     User:
       type: object
       properties:
@@ -725,12 +858,12 @@ components:
         athleteId: { type: string, format: uuid }
         date: { type: string, format: date }
         startTime: { type: string, example: "17:00" }
-        endTime: { type: string, example: "18:00" }
+        endTime: { type: string, example: "18:00", description: Jen v odpovědi `create`. }
         price: { type: number }
-        isPeak: { type: boolean }
-        state: { type: string, enum: [created, confirmed, cancelled, completed] }
+        isPeak: { type: boolean, description: Jen v odpovědi `create`. }
+        state: { $ref: "#/components/schemas/ReservationState" }
         note: { type: [string, "null"] }
-        rejectionReason: { type: [string, "null"] }
+        rejectionReason: { type: [string, "null"], description: Důvod zamítnutí nebo zrušení provozovatelem. }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: [string, "null"], format: date-time }
 
@@ -773,6 +906,20 @@ components:
             properties:
               sportsGround: { $ref: "#/components/schemas/SportsGround" }
               warnings: { $ref: "#/components/schemas/Warnings" }
+    Reservation:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              reservation: { $ref: "#/components/schemas/Reservation" }
+              warnings: { $ref: "#/components/schemas/Warnings" }
+    ReservationInvalidDtoIn:
+      description: "`reservation/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     AuthInvalidDtoIn:
       description: "`user/<příkaz>/invalidDtoIn`, v `params.validationErrors` jsou chyby ajv"
       content:
