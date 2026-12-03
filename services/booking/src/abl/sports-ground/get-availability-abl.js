@@ -47,7 +47,7 @@ async function getAvailabilityAbl(req, res) {
 
     // Neaktivní sportoviště se sportovcům nenabízí – tváří se jako neexistující
     // (stejné pravidlo jako venue sportsGround/get).
-    const sportsGround = await sportsGroundDao.get(dtoIn.sportsGroundId);
+    const sportsGround = await sportsGroundDao.get(dtoIn.sportsGroundId, { userId, role });
     if (!sportsGround || (role === "athlete" && sportsGround.status !== "active")) {
       return res.status(404).json({
         code: "sportsGround/notFound",

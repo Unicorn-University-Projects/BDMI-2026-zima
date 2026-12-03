@@ -50,6 +50,18 @@ function mapReservation(row) {
   };
 }
 
+function mapReservationWithDetails(row) {
+  const reservation = mapReservation(row);
+  if (!reservation) return null;
+  return {
+    ...reservation,
+    sportsGroundName: row.sportsGroundName ?? null,
+    athleteFirstName: row.athleteFirstName ?? null,
+    athleteSurName: row.athleteSurName ?? null,
+    athletePhoneNumber: row.athletePhoneNumber ?? null,
+  };
+}
+
 function findActiveInMemory(sportsGroundId, date, startTime) {
   return [...memoryStore.state.reservations.values()].find(
     (item) =>
@@ -173,6 +185,98 @@ async function listActiveBySportsGroundAndDate(sportsGroundId, date) {
   return listActiveBySportsGroundListAndDateRange([sportsGroundId], date, date);
 }
 
+async function updateState(id, expectedState, newState, rejectionReason) {
+  if (useMemory) {
+    const row = memoryStore.state.reservations.get(id);
+    if (!row || row.state !== expectedState) return null;
+    row.state = newState;
+    if (rejectionReason !== undefined) {
+      row.rejectionReason = rejectionReason;
+    }
+    row.updatedAt = new Date().toISOString();
+    return mapReservation(row);
+  }
+
+  const params = [newState];
+  let rejectionSql = "";
+  if (rejectionReason !== undefined) {
+    rejectionSql = ", rejectionReason = ?";
+    params.push(rejectionReason);
+  }
+  params.push(id, expectedState);
+
+  const [result] = await pool.execute(
+    `UPDATE reservations
+     SET state = ?${rejectionSql}
+     WHERE id = ? AND state = ?`,
+    params,
+  );
+  if (result.affectedRows === 0) return null;
+  return get(id);
+}
+
+async function listByVenue(venueId, { state, dateFrom, dateTo } = {}, requestContext = {}) {
+  if (useMemory) {
+    const sportsGroundDao = (await import("./sports-ground-dao.js")).default;
+    const candidates = [...memoryStore.state.reservations.values()].filter((item) => {
+      if (state && item.state !== state) return false;
+      if (dateFrom && item.date < dateFrom) return false;
+      if (dateTo && item.date > dateTo) return false;
+      return true;
+    });
+
+    const groundCache = new Map();
+    const itemList = [];
+    for (const item of candidates) {
+      let ground = groundCache.get(item.sportsGroundId);
+      if (ground === undefined) {
+        ground = await sportsGroundDao.get(item.sportsGroundId, requestContext);
+        groundCache.set(item.sportsGroundId, ground ?? null);
+      }
+      if (!ground || ground.venueId !== venueId) continue;
+      itemList.push(
+        mapReservationWithDetails({
+          ...item,
+          sportsGroundName: ground.name ?? null,
+        }),
+      );
+    }
+    return itemList.sort(
+      (a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
+    );
+  }
+
+  const filters = ["sg.venueId = ?"];
+  const params = [venueId];
+  if (state) {
+    filters.push("r.state = ?");
+    params.push(state);
+  }
+  if (dateFrom) {
+    filters.push("r.`date` >= ?");
+    params.push(dateFrom);
+  }
+  if (dateTo) {
+    filters.push("r.`date` <= ?");
+    params.push(dateTo);
+  }
+
+  const [rows] = await pool.execute(
+    `SELECT r.*,
+            sg.name AS sportsGroundName,
+            u.firstName AS athleteFirstName,
+            u.surName AS athleteSurName,
+            u.phoneNumber AS athletePhoneNumber
+     FROM reservations r
+     JOIN sports_grounds sg ON sg.id = r.sportsGroundId
+     LEFT JOIN users u ON u.id = r.athleteId
+     WHERE ${filters.join(" AND ")}
+     ORDER BY r.\`date\` ASC, r.startTime ASC`,
+    params,
+  );
+  return rows.map(mapReservationWithDetails);
+}
+
 async function updateStateToCompleted(now) {
   if (useMemory) {
     let completedCount = 0;
@@ -206,5 +310,7 @@ export default {
   getActiveBySlot,
   listActiveBySportsGroundAndDate,
   listActiveBySportsGroundListAndDateRange,
+  listByVenue,
+  updateState,
   updateStateToCompleted,
 };

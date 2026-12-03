@@ -1522,3 +1522,253 @@ test("booking: volné sloty a vyhledávání sportovišť přes gateway", async 
   });
   assert.equal(direct.status, 403);
 });
+
+function praguePartsFromDate(value) {
+  return Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Prague",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(value)
+      .map((part) => [part.type, part.value]),
+  );
+}
+
+function nextPragueSlotHoursAhead(hoursAhead) {
+  const target = new Date(Date.now() + hoursAhead * 3600_000);
+  target.setUTCMinutes(0, 0, 0);
+  target.setUTCHours(target.getUTCHours() + 1);
+  for (let i = 0; i < 48; i += 1) {
+    const parts = praguePartsFromDate(target);
+    const hour = Number(parts.hour);
+    if (hour >= 8 && hour <= 21) {
+      return {
+        date: `${parts.year}-${parts.month}-${parts.day}`,
+        startTime: `${parts.hour}:00`,
+      };
+    }
+    target.setUTCHours(target.getUTCHours() + 1);
+  }
+  throw new Error(`No Prague slot found ~${hoursAhead}h ahead`);
+}
+
+test("reservation/confirm succeeds for owner and rejects foreign operator, athlete and invalid state", async () => {
+  const operatorId = "confirm-owner";
+  const athleteId = "confirm-athlete";
+  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+    operatorId,
+    name: "Confirm Kurt",
+  });
+  const slot = { sportsGroundId, date: nextUtcDateForDayOfWeek(1), startTime: "10:00" };
+  const created = await createReservation(athleteId, slot);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const athleteForbidden = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/confirm"), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${createToken("athlete", athleteId)}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ id: created.body.reservation.id }),
+  }));
+  assert.equal(athleteForbidden.status, 403);
+
+  const foreignForbidden = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/confirm"), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${createToken("operator", "confirm-foreign")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ id: created.body.reservation.id }),
+  }));
+  assert.equal(foreignForbidden.status, 403);
+
+  const confirmed = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/confirm"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: created.body.reservation.id }),
+  }));
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.equal(confirmed.body.reservation.state, "confirmed");
+
+  const alreadyConfirmed = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/confirm"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: created.body.reservation.id }),
+  }));
+  assert.equal(alreadyConfirmed.status, 409);
+  assert.equal(alreadyConfirmed.body.code, "reservation/confirm/invalidState");
+
+  const cancelledSlot = { sportsGroundId, date: nextUtcDateForDayOfWeek(2), startTime: "11:00" };
+  const toCancel = await createReservation(athleteId, cancelledSlot);
+  assert.equal(toCancel.status, 201, JSON.stringify(toCancel.body));
+  const cancelled = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/reject"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: toCancel.body.reservation.id, rejectionReason: "obsazeno" }),
+  }));
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  const confirmCancelled = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/confirm"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: toCancel.body.reservation.id }),
+  }));
+  assert.equal(confirmCancelled.status, 409);
+});
+
+test("reservation/reject cancels with reason, frees the slot and validates dtoIn/ownership", async () => {
+  const operatorId = "reject-owner";
+  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+    operatorId,
+    name: "Reject Kurt",
+  });
+  const slot = { sportsGroundId, date: nextUtcDateForDayOfWeek(3), startTime: "14:00" };
+  const created = await createReservation("reject-athlete", slot);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const missingReason = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/reject"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: created.body.reservation.id }),
+  }));
+  assert.equal(missingReason.status, 400);
+  assert.equal(missingReason.body.code, "reservation/invalidDtoIn");
+
+  const foreignForbidden = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/reject"), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${createToken("operator", "reject-foreign")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ id: created.body.reservation.id, rejectionReason: "nelze" }),
+  }));
+  assert.equal(foreignForbidden.status, 403);
+
+  const rejected = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/reject"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: created.body.reservation.id, rejectionReason: "údržba kurtu" }),
+  }));
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.reservation.state, "cancelled");
+  assert.equal(rejected.body.reservation.rejectionReason, "údržba kurtu");
+
+  const rebooked = await createReservation("reject-athlete-2", slot);
+  assert.equal(rebooked.status, 201, JSON.stringify(rebooked.body));
+});
+
+test("reservation/cancel supports operator and athlete rules including 24h window", async () => {
+  const operatorId = "cancel-owner";
+  const athleteId = "cancel-athlete";
+  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+    operatorId,
+    name: "Cancel Kurt",
+    openFrom: "00:00",
+    openTo: "24:00",
+  });
+
+  const operatorSlot = { sportsGroundId, date: nextUtcDateForDayOfWeek(4), startTime: "09:00" };
+  const forOperator = await createReservation(athleteId, operatorSlot);
+  assert.equal(forOperator.status, 201, JSON.stringify(forOperator.body));
+
+  const missingReason = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: forOperator.body.reservation.id }),
+  }));
+  assert.equal(missingReason.status, 400);
+  assert.equal(missingReason.body.code, "reservation/invalidDtoIn");
+
+  const operatorCancel = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: forOperator.body.reservation.id, rejectionReason: "zavřeno" }),
+  }));
+  assert.equal(operatorCancel.status, 200, JSON.stringify(operatorCancel.body));
+  assert.equal(operatorCancel.body.reservation.state, "cancelled");
+  assert.equal(operatorCancel.body.reservation.rejectionReason, "zavřeno");
+  assert.equal((await createReservation("cancel-athlete-rebook", operatorSlot)).status, 201);
+
+  const farSlot = { sportsGroundId, date: nextUtcDateForDayOfWeek(5, 48), startTime: "10:00" };
+  const farReservation = await createReservation(athleteId, farSlot);
+  assert.equal(farReservation.status, 201, JSON.stringify(farReservation.body));
+  const athleteCancel = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${createToken("athlete", athleteId)}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      id: farReservation.body.reservation.id,
+      rejectionReason: "sportovec to nechce ukládat",
+    }),
+  }));
+  assert.equal(athleteCancel.status, 200, JSON.stringify(athleteCancel.body));
+  assert.equal(athleteCancel.body.reservation.state, "cancelled");
+  assert.equal(athleteCancel.body.reservation.rejectionReason, null);
+  assert.equal((await createReservation("cancel-athlete-far-rebook", farSlot)).status, 201);
+
+  const soonSlot = nextPragueSlotHoursAhead(12);
+  const soonReservation = await createReservation(athleteId, { sportsGroundId, ...soonSlot });
+  assert.equal(soonReservation.status, 201, JSON.stringify(soonReservation.body));
+  const tooLate = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${createToken("athlete", athleteId)}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ id: soonReservation.body.reservation.id }),
+  }));
+  assert.equal(tooLate.status, 409);
+  assert.equal(tooLate.body.code, "reservation/cancel/tooLate");
+
+  const foreign = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${createToken("athlete", "cancel-foreign-athlete")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ id: soonReservation.body.reservation.id }),
+  }));
+  assert.equal(foreign.status, 403);
+});
+
+test("reservation/create rejects non-existent DST hour in Europe/Prague", async () => {
+  const { sportsGroundId } = await createActiveGroundForBooking({
+    name: "DST Kurt",
+    openFrom: "00:00",
+    openTo: "24:00",
+  });
+  const dst = await createReservation("dst-athlete", {
+    sportsGroundId,
+    date: "2027-03-28",
+    startTime: "02:00",
+  });
+  assert.equal(dst.status, 400);
+  assert.equal(dst.body.code, "reservation/create/invalidLocalTime");
+  assert.match(dst.body.message, /změny času/);
+});
+
+test("sportsGround/getAvailability works for venue-created grounds in memory mode", async () => {
+  const operatorId = "availability-operator";
+  const { sportsGroundId } = await createActiveGroundForBooking({
+    operatorId,
+    name: "Availability Memory Kurt",
+  });
+  const date = nextUtcDateForDayOfWeek(1);
+  const availability = await readJson(await fetch(
+    serviceUrl(
+      "gateway",
+      `/booking/sportsGround/getAvailability?sportsGroundId=${sportsGroundId}&date=${date}`,
+    ),
+    { headers: { Authorization: `Bearer ${createToken("athlete", "availability-athlete")}` } },
+  ));
+  assert.equal(availability.status, 200, JSON.stringify(availability.body));
+  assert.equal(availability.body.sportsGround.id, sportsGroundId);
+  assert.ok(Array.isArray(availability.body.slotList));
+});

@@ -38,9 +38,45 @@ function getPragueDateTime(now) {
   };
 }
 
+/** Převod lokálního data+času Europe/Prague na UTC Instant; null = neexistující hodina (DST). */
+function pragueLocalToUtc(date, startTime) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = startTime.split(":").map(Number);
+  const wantedAsUtc = Date.UTC(year, month - 1, day, hour, minute);
+
+  let guess = wantedAsUtc;
+  for (let i = 0; i < 4; i += 1) {
+    const parts = getPragueDateTime(new Date(guess));
+    const [py, pm, pd] = parts.date.split("-").map(Number);
+    const [ph, pmin] = parts.time.split(":").map(Number);
+    const shownAsUtc = Date.UTC(py, pm - 1, pd, ph, pmin);
+    const diff = wantedAsUtc - shownAsUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+
+  const verified = getPragueDateTime(new Date(guess));
+  const expectedTime = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  if (verified.date !== date || verified.time !== expectedTime) {
+    return null;
+  }
+  return new Date(guess);
+}
+
+function isValidPragueLocalDateTime(date, startTime) {
+  return pragueLocalToUtc(date, startTime) != null;
+}
+
 function isSlotInPast(date, startTime, now = new Date()) {
   const pragueNow = getPragueDateTime(now);
   return date < pragueNow.date || (date === pragueNow.date && startTime <= pragueNow.time);
+}
+
+/** Sportovec smí zrušit jen pokud do začátku slotu zbývá alespoň 24 hodin. */
+function canAthleteCancel(date, startTime, now = new Date()) {
+  const startsAt = pragueLocalToUtc(date, startTime);
+  if (!startsAt) return false;
+  return startsAt.getTime() - now.getTime() >= 24 * 60 * 60 * 1000;
 }
 
 function hasSlotEnded(date, startTime, now = new Date()) {
@@ -80,11 +116,14 @@ function resolveSlotPrice(priceList, dayOfWeek, startTime) {
 
 export {
   addOneHour,
+  canAthleteCancel,
   dayOfWeekFromDate,
   getPragueDateTime,
   hasSlotEnded,
   isSlotInPast,
+  isValidPragueLocalDateTime,
   isWithinOpeningHours,
+  pragueLocalToUtc,
   resolveSlotPrice,
   timeToMinutes,
 };
