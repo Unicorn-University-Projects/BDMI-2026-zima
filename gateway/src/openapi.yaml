@@ -583,6 +583,76 @@ paths:
         "404": { description: "`reservation/create/sportsGroundNotAvailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "`reservation/create/slotUnavailable`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
+  /booking/reservation/listMine:
+    get:
+      tags: [booking]
+      summary: Aktuální a historické rezervace přihlášeného sportovce
+      description: |
+        Rezervace ve všech stavech včetně termínu, ceny a sportoviště s areálem.
+        `upcoming` = od dneška včetně, nejbližší první; `history` = před dneškem,
+        nejnovější první (Application Model, Reservation.listByAthlete).
+      x-profiles: [Athlete]
+      parameters:
+        - { in: query, name: filter, required: false, schema: { type: string, enum: [upcoming, history], default: upcoming } }
+        - { in: query, name: pageIndex, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: pageSize, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filter: { type: string, enum: [upcoming, history] }
+                  itemList:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        sportsGroundId: { type: string, format: uuid }
+                        athleteId: { type: string, format: uuid }
+                        date: { type: string, format: date }
+                        startTime: { type: string, example: "17:00" }
+                        endTime: { type: string, example: "18:00" }
+                        price: { type: number }
+                        state: { type: string, enum: [created, confirmed, cancelled, completed] }
+                        note: { type: [string, "null"] }
+                        rejectionReason: { type: [string, "null"] }
+                        createdAt: { type: string, format: date-time }
+                        updatedAt: { type: [string, "null"], format: date-time }
+                        sportsGround:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            name: { type: [string, "null"] }
+                            surface: { type: [string, "null"] }
+                            coverType: { type: [string, "null"] }
+                            status: { type: [string, "null"], enum: [active, inactive, null] }
+                            sport:
+                              type: [object, "null"]
+                              properties:
+                                code: { type: string }
+                                name: { type: string }
+                            venue:
+                              type: [object, "null"]
+                              properties:
+                                id: { type: string, format: uuid }
+                                name: { type: string }
+                                street: { type: string }
+                                streetNumber: { type: [string, "null"] }
+                                city: { type: string }
+                  pageInfo:
+                    type: object
+                    properties:
+                      pageIndex: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+        "400": { description: "`reservation/invalidDtoIn`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
 components:
   securitySchemes:
     bearerAuth:

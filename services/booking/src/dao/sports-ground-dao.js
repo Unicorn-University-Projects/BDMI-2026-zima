@@ -210,9 +210,48 @@ async function listActiveByVenueListAndSport(venueIdList, sportCode) {
   return attachSchedules(rows);
 }
 
+// Základní údaje o sportovištích a jejich areálech (bez otevírací doby a ceníku)
+// pro výpis rezervací. Vrací i neaktivní sportoviště – historie rezervací je potřebuje.
+async function listSummaryByIdList(idList) {
+  if (idList.length === 0) return [];
+
+  const rows = useMemory
+    ? memoryRows((item) => idList.includes(item.id))
+    : (
+        await pool.execute(
+          `SELECT sg.id, sg.venueId, sg.name, sg.surface, sg.coverType, sg.status,
+                  s.code AS sportCode, s.name AS sportName,
+                  v.name AS venueName, v.street AS venueStreet, v.streetNumber AS venueStreetNumber,
+                  v.city AS venueCity
+           FROM sports_grounds sg
+           JOIN sports s ON s.id = sg.sportId
+           JOIN venues v ON v.id = sg.venueId
+           WHERE sg.id IN (${placeholders(idList)})`,
+          idList,
+        )
+      )[0];
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    surface: row.surface ?? null,
+    coverType: row.coverType ?? null,
+    status: row.status,
+    sport: { code: row.sportCode ?? null, name: row.sportName ?? null },
+    venue: {
+      id: row.venueId,
+      name: row.venueName ?? null,
+      street: row.venueStreet ?? null,
+      streetNumber: row.venueStreetNumber ?? null,
+      city: row.venueCity ?? null,
+    },
+  }));
+}
+
 export { formatTime, mapPriceList, parsePeakDays };
 
 export default {
   get,
   listActiveByVenueListAndSport,
+  listSummaryByIdList,
 };

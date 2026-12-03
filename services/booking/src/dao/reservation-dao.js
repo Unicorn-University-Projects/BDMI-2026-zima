@@ -134,6 +134,53 @@ function placeholders(list) {
   return list.map(() => "?").join(", ");
 }
 
+// Filtry seznamu rezervací sportovce (Application Model, Reservation.listByAthlete):
+// upcoming = od dneška včetně, nejbližší první; history = před dneškem, nejnovější první.
+const ATHLETE_FILTERS = {
+  upcoming: { where: "`date` >= ?", order: "`date` ASC, startTime ASC" },
+  history: { where: "`date` < ?", order: "`date` DESC, startTime DESC" },
+};
+
+function compareSlots(a, b) {
+  return a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime);
+}
+
+// Rezervace sportovce ve všech stavech; today je dnešní datum v Praze ("YYYY-MM-DD").
+async function listByAthlete(athleteId, filter, { pageIndex, pageSize }, today) {
+  const definition = ATHLETE_FILTERS[filter];
+  if (!definition) throw new Error(`Unknown reservation filter: ${filter}`);
+  const offset = pageIndex * pageSize;
+
+  if (useMemory) {
+    const matching = [...memoryStore.state.reservations.values()]
+      .map(mapReservation)
+      .filter((item) => item.athleteId === athleteId)
+      .filter((item) => (filter === "upcoming" ? item.date >= today : item.date < today))
+      .sort((a, b) => (filter === "upcoming" ? compareSlots(a, b) : compareSlots(b, a)));
+    return {
+      itemList: matching.slice(offset, offset + pageSize),
+      pageInfo: { pageIndex, pageSize, total: matching.length },
+    };
+  }
+
+  // LIMIT/OFFSET jsou ověřená celá čísla z ABL – prepared statement je v MySQL 8 neumí jako parametry.
+  const [rows] = await pool.execute(
+    `SELECT * FROM reservations
+     WHERE athleteId = ? AND ${definition.where}
+     ORDER BY ${definition.order}
+     LIMIT ${Number(pageSize)} OFFSET ${Number(offset)}`,
+    [athleteId, today],
+  );
+  const [[{ total }]] = await pool.execute(
+    `SELECT COUNT(*) AS total FROM reservations WHERE athleteId = ? AND ${definition.where}`,
+    [athleteId, today],
+  );
+  return {
+    itemList: rows.map(mapReservation),
+    pageInfo: { pageIndex, pageSize, total: Number(total) },
+  };
+}
+
 // Obsazený slot pro generování slotů: jen sportoviště, den a začátek.
 function mapOccupiedSlot(row) {
   return {
@@ -204,6 +251,7 @@ export default {
   create,
   get,
   getActiveBySlot,
+  listByAthlete,
   listActiveBySportsGroundAndDate,
   listActiveBySportsGroundListAndDateRange,
   updateStateToCompleted,
