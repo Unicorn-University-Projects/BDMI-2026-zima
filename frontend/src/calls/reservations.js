@@ -1,4 +1,6 @@
 import { apiFetch } from './api';
+import { addOneHour } from '../utils/reservation';
+import { listVenues } from './venues';
 
 // ==========================================
 // REZERVACE (BUC-02, obrazovky 1.4, 1.4-E a 1.5)
@@ -42,12 +44,91 @@ export async function createReservation({ sportsGroundId, date, startTime, note 
 
   return mapReservation(dtoOut.reservation);
 }
-export async function listMyReservations(signal) {
-  const { itemList } = await apiFetch('/booking/reservation/listMine', { signal });
 
-  if (!Array.isArray(itemList)) {
-    throw new Error('Odpověď neobsahuje seznam rezervací.');
-  }
+// ==========================================
+// REZERVACE – PŘEHLED A SCHVALOVÁNÍ PROVOZOVATELEM (US-09)
+// ==========================================
+//
+// Backend vrací u rezervace jen začátek (startTime), konec je vždy o hodinu
+// později. Jméno sportovce a název sportoviště přidává listByVenue (a podle
+// domluvy s Vojtěchem i get) – když chybí, zůstane prázdný text.
 
-  return itemList;
+function mapOperatorReservation(reservation) {
+  return {
+    id: reservation.id,
+    sportsGroundId: reservation.sportsGroundId,
+    athleteId: reservation.athleteId,
+    date: reservation.date,
+    startTime: reservation.startTime,
+    endTime: addOneHour(reservation.startTime),
+    price: reservation.price == null ? null : Number(reservation.price),
+    note: reservation.note ?? '',
+    state: reservation.state,
+    rejectionReason: reservation.rejectionReason ?? '',
+    createdAt: reservation.createdAt,
+    updatedAt: reservation.updatedAt,
+    sportsGroundName: reservation.sportsGroundName ?? '',
+    athleteFirstName: reservation.athleteFirstName ?? '',
+    athleteSurName: reservation.athleteSurName ?? '',
+    athletePhoneNumber: reservation.athletePhoneNumber ?? ''
+  };
+}
+
+// Rezervace všech sportovišť areálu (jen areál přihlášeného provozovatele,
+// cizí areál backend odmítne). Filtry jsou nepovinné.
+export async function listReservationsByVenue(venueId, { state, dateFrom, dateTo } = {}) {
+  const query = new URLSearchParams({ venueId });
+  if (state) query.set('state', state);
+  if (dateFrom) query.set('dateFrom', dateFrom);
+  if (dateTo) query.set('dateTo', dateTo);
+
+  const data = await apiFetch(`/booking/reservation/listByVenue?${query}`);
+  return (data.itemList ?? []).map(mapOperatorReservation);
+}
+
+export async function getReservation(id) {
+  const data = await apiFetch(`/booking/reservation/get?id=${encodeURIComponent(id)}`);
+  return mapOperatorReservation(data.reservation);
+}
+
+// Potvrdí rezervaci ve stavu „vytvořená“. Jinak backend vrátí 409.
+export async function confirmReservation(id) {
+  const data = await apiFetch('/booking/reservation/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ id })
+  });
+  return mapOperatorReservation(data.reservation);
+}
+
+// Zamítne rezervaci ve stavu „vytvořená“. Důvod je povinný (1–200 znaků).
+export async function rejectReservation(id, rejectionReason) {
+  const data = await apiFetch('/booking/reservation/reject', {
+    method: 'POST',
+    body: JSON.stringify({ id, rejectionReason })
+  });
+  return mapOperatorReservation(data.reservation);
+}
+
+// Provozovatel zruší vytvořenou nebo potvrzenou rezervaci, vždy s důvodem.
+export async function cancelReservation(id, rejectionReason) {
+  const data = await apiFetch('/booking/reservation/cancel', {
+    method: 'POST',
+    body: JSON.stringify({ id, rejectionReason })
+  });
+  return mapOperatorReservation(data.reservation);
+}
+
+// Kolik rezervací čeká na potvrzení ve všech areálech provozovatele
+// (červený odznak u položky Přehled v menu). Areál, který se nenačte,
+// se přeskočí – odznak je jen pomůcka a nesmí shodit menu.
+export async function countPendingReservations(today) {
+  const venues = await listVenues();
+  const results = await Promise.allSettled(
+    venues.map(venue => listReservationsByVenue(venue.id, { state: 'created', dateFrom: today }))
+  );
+
+  return results.reduce(
+    (sum, result) => sum + (result.status === 'fulfilled' ? result.value.length : 0),
+    0
+  );
 }
