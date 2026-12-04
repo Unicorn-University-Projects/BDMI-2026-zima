@@ -70,16 +70,9 @@ export default function ReservationCreated() {
       </div>
 
       <div className="reservation-done-actions">
-        {/* Obrazovka 2.1 Moje rezervace zatím není, stejně jako
-            /booking/reservation/listMine na backendu. */}
-        <span
-          className="ps-btn ps-btn-primary ps-btn-block disabled"
-          role="button"
-          aria-disabled="true"
-          title="Moje rezervace budou doplněny"
-        >
+        <Link className="ps-btn ps-btn-primary ps-btn-block" to="/moje-rezervace">
           Moje rezervace
-        </span>
+        </Link>
 
         <Link className="ps-btn ps-btn-outline ps-btn-block" to="/hledat">
           Hledat další

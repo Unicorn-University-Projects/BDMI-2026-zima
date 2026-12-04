@@ -42,3 +42,12 @@ export async function createReservation({ sportsGroundId, date, startTime, note 
 
   return mapReservation(dtoOut.reservation);
 }
+export async function listMyReservations(signal) {
+  const { itemList } = await apiFetch('/booking/reservation/listMine', { signal });
+
+  if (!Array.isArray(itemList)) {
+    throw new Error('Odpověď neobsahuje seznam rezervací.');
+  }
+
+  return itemList;
+}

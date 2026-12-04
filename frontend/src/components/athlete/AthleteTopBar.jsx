@@ -30,12 +30,13 @@ export default function AthleteTopBar({ active = 'hledat' }) {
             Hledat
           </Link>
 
-          <span
-            className="athlete-topbar-tab disabled"
-            title="Moje rezervace budou doplněny"
-          >
-            Moje rezervace
-          </span>
+          <Link
+              to="/moje-rezervace"
+              className={`athlete-topbar-tab ${active === 'rezervace' ? 'active' : ''}`}
+              aria-current={active === 'rezervace' ? 'page' : undefined}
+            >
+              Moje rezervace
+            </Link>
         </nav>
       </div>
 

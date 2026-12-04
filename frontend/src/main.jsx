@@ -26,6 +26,7 @@ import VenueDetail from './screens/operator/VenueDetail';
 import SportsGroundDetail from './screens/operator/SportsGroundDetail';
 import OpeningHoursPricing from './screens/operator/OpeningHoursPricing';
 import SearchResults from './screens/athlete/SearchResults';
+import MyReservations from './screens/athlete/MyReservations';
 import ReservationSummary from './screens/athlete/ReservationSummary';
 import AthleteSportsGroundDetail from './screens/athlete/AthleteSportsGroundDetail';
 
@@ -282,6 +283,14 @@ function Root() {
         element={
           <RequireAuth>
             <AthleteSportsGroundDetail />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/moje-rezervace"
+        element={
+          <RequireAuth>
+            <MyReservations />
           </RequireAuth>
         }
       />
