@@ -1,0 +1,165 @@
+.my-reservations-page {
+  background: linear-gradient(180deg, var(--color-gradient-hero-start), var(--color-gradient-hero-end) 320px);
+}
+
+.my-reservations-page .athlete-topbar {
+  background: transparent;
+}
+
+.my-reservations {
+  max-width: 1000px;
+}
+
+.my-reservations .search-title {
+  margin-bottom: 24px;
+}
+
+.my-reservations-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  width: min(100%, 356px);
+  margin-bottom: 24px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--color-gradient-hero-start);
+}
+
+.my-reservations-tabs a {
+  padding: 9px 12px;
+  border-radius: inherit;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.my-reservations-tabs a[aria-current="page"] {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 5px #1d17351a;
+}
+
+.my-reservations-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-reservations-card,
+.my-reservations-message,
+.my-reservations-dialog {
+  border-radius: 16px;
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: 0 4px 16px #1d17350e;
+}
+
+.my-reservations-card {
+  padding: 16px;
+}
+
+.my-reservations-card-header,
+.my-reservations-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.my-reservations-card-header {
+  justify-content: space-between;
+}
+
+.my-reservations-card h2 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.my-reservations-card p,
+.my-reservations-facts {
+  margin: 7px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.my-reservations-facts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.my-reservations-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--color-bg-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.my-reservations-badge::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+
+.my-reservations-badge--created {
+  background: var(--color-status-warning-subtle);
+  color: #705008;
+}
+
+.my-reservations-badge--confirmed {
+  background: var(--color-status-success-subtle);
+  color: #075631;
+}
+
+.my-reservations-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.my-reservations-actions button {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  font-size: 14px;
+}
+
+.my-reservations-message {
+  padding: 36px 20px;
+  text-align: center;
+}
+
+.my-reservations-dialog {
+  width: min(calc(100% - 32px), 440px);
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--color-border-default);
+  overflow-wrap: anywhere;
+}
+
+.my-reservations-dialog::backdrop {
+  background: #1d173577;
+}
+
+.my-reservations-dialog h2 {
+  margin: 0 0 12px;
+}
+
+@media (max-width: 680px) {
+  .my-reservations-list {
+    grid-template-columns: 1fr;
+  }
+}

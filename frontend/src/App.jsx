@@ -651,7 +651,15 @@ function App() {
             <Logo />
             <nav className="ps-tabs">
               <button className="ps-tab active">Hledat</button>
-              <button className="ps-tab">Moje rezervace</button>
+              {uzivatel?.role === 'athlete' && (
+                <button
+                  type="button"
+                  className="ps-tab"
+                  onClick={() => navigate('/moje-rezervace')}
+                >
+                  Moje rezervace
+                </button>
+              )}
               {uzivatel?.role === 'operator' && <button className="ps-tab">Správa areálů</button>}
             </nav>
           </div>
