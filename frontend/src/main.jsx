@@ -9,12 +9,14 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate
 } from 'react-router-dom';
 
 // Přihlášení, registrace a obnova hesla (obrazovky z Figmy) a práce s tokenem
 import App from './App';
 import { apiFetch, clearToken, getToken } from './calls/api';
+import { countPendingReservations } from './calls/reservations';
 
 // Komponenty
 import Icon from './components/Icons';
@@ -25,10 +27,14 @@ import VenueForm from './screens/operator/VenueForm';
 import VenueDetail from './screens/operator/VenueDetail';
 import SportsGroundDetail from './screens/operator/SportsGroundDetail';
 import OpeningHoursPricing from './screens/operator/OpeningHoursPricing';
+import ReservationOverview from './screens/operator/ReservationOverview';
+import ReservationDetail from './screens/operator/ReservationDetail';
 import SearchResults from './screens/athlete/SearchResults';
-import MyReservations from './screens/athlete/MyReservations';
 import ReservationSummary from './screens/athlete/ReservationSummary';
 import AthleteSportsGroundDetail from './screens/athlete/AthleteSportsGroundDetail';
+
+// Pomocné funkce
+import { pragueToday } from './utils/slotDates';
 
 // Styly
 import './style.css';
@@ -48,9 +54,15 @@ function RequireAuth({ children }) {
 function Layout() {
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Přihlášený uživatel (jméno a role v dolní části menu)
   const [me, setMe] = useState(null);
+
+  // Počet rezervací, které čekají na potvrzení (odznak u položky Přehled).
+  // Načítá se při každé změně stránky, takže po potvrzení nebo zamítnutí
+  // rezervace číslo hned klesne.
+  const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
     apiFetch('/auth/user/getMe')
@@ -63,6 +75,22 @@ function Layout() {
         }
       });
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    countPendingReservations(pragueToday())
+      .then((count) => {
+        if (!cancelled) setPendingCount(count);
+      })
+      .catch(() => {
+        // Odznak je jen pomůcka, při chybě se nezobrazí.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname]);
 
   const odhlasit = () => {
     clearToken();
@@ -100,14 +128,23 @@ function Layout() {
 
           {/* PŘEHLED */}
 
-          <span
-            className="nav-link disabled"
-            title="Přehled bude dostupný později"
+          <NavLink
+            to="/prehled"
+            className={({ isActive }) =>
+              'nav-link ' + (isActive ? 'active' : '')
+            }
           >
             <Icon name="home" size={16} />
             Přehled
-            <span className="nav-count">2</span>
-          </span>
+            {pendingCount > 0 && (
+              <span
+                className="nav-count"
+                aria-label={`Čeká na potvrzení: ${pendingCount}`}
+              >
+                {pendingCount}
+              </span>
+            )}
+          </NavLink>
 
           {/* AREÁLY */}
 
@@ -182,6 +219,17 @@ function Layout() {
             <Route
               path="/"
               element={<Navigate to="/arealy" replace />}
+            />
+
+            {/* Přehled rezervací provozovatele a detail rezervace (US-09) */}
+            <Route
+              path="/prehled"
+              element={<ReservationOverview />}
+            />
+
+            <Route
+              path="/prehled/rezervace/:reservationId"
+              element={<ReservationDetail />}
             />
 
             {/* Seznam areálů */}
@@ -283,14 +331,6 @@ function Root() {
         element={
           <RequireAuth>
             <AthleteSportsGroundDetail />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/moje-rezervace"
-        element={
-          <RequireAuth>
-            <MyReservations />
           </RequireAuth>
         }
       />
