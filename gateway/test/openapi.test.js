@@ -14,7 +14,7 @@ const { default: permissions } = await import("../src/permissions.js");
 const spec = readFileSync(new URL("../src/openapi.yaml", import.meta.url), "utf8");
 const specProfiles = {};
 let currentPath = null;
-for (const line of spec.split("\n")) {
+for (const line of spec.split(/\r?\n/)) {
   const path = line.match(/^ {2}\/([\w/]+):$/);
   if (path) currentPath = path[1];
   const profiles = line.match(/^\s+x-profiles: \[(.*)\]$/);
