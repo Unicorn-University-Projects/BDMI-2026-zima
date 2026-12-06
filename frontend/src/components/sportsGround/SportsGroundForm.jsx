@@ -84,7 +84,14 @@ export default function SportsGroundForm({
         coverType: form.coverType
       });
     } catch (e) {
-      setSubmitError(e.message || errorMessage);
+      // Obsazený název je chyba jednoho pole, ne celého formuláře – návrh
+      // na to má Input/Error, aby bylo vidět, co přesně opravit. Stejnou
+      // chybu vrací vytvoření i úprava, každé pod svým kódem.
+      if (e.code?.endsWith('/sportsGroundAlreadyExists')) {
+        setFormErrors({ name: e.message });
+      } else {
+        setSubmitError(e.message || errorMessage);
+      }
       return;
     } finally {
       setSaving(false);
