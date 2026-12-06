@@ -81,7 +81,10 @@ export default function SportsGroundProvider({ venueId, sportsGroundId, children
 
     // Sportovcům se nabízí jen sportoviště s otevírací dobou a ceníkem.
     const isActive = sportsGround?.status === 'active' && Boolean(priceList);
-    const previewDate = isActive ? findPreviewDate(openingHours) : null;
+    // Stejný čas pro oba výpočty, ať den náhledu a jeho sloty nesedí
+    // každý na jinou hodinu, když se zrovna přehoupne.
+    const now = new Date();
+    const previewDate = isActive ? findPreviewDate(openingHours, now) : null;
 
     return {
       sportsGround,
@@ -92,7 +95,7 @@ export default function SportsGroundProvider({ venueId, sportsGroundId, children
       openingHours,
       priceList,
       previewDate,
-      slots: isActive ? buildSlots(openingHours, priceList, previewDate) : [],
+      slots: isActive ? buildSlots(openingHours, priceList, previewDate, now) : [],
       // Nastavení otevírací doby a ceníku (5.2) má vlastní obrazovku,
       // odkazuje na ni výzva i souhrn.
       pricingUrl: `/arealy/${venueId}/sportoviste/${sportsGroundId}/nastaveni`,

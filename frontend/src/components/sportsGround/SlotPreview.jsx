@@ -9,7 +9,8 @@ export default function SlotPreview() {
 
   return (
     <section className="sports-ground-preview">
-      <h2>Náhled pro sportovce · {formatPreviewDate(previewDate)}</h2>
+      {/* Bez dne náhledu by za nadpisem zůstal viset oddělovač. */}
+      <h2>Náhled pro sportovce{previewDate ? ` · ${formatPreviewDate(previewDate)}` : ''}</h2>
 
       {slots.length === 0 ? (
         <p className="sports-ground-preview-empty">V nejbližších dnech je zavřeno.</p>

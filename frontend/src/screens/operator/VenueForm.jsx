@@ -9,6 +9,7 @@ import {
 import Icon from '../../components/Icons';
 import BackLink from '../../components/common/BackLink';
 
+import { getMe } from '../../calls/auth';
 import {
   getVenue,
   createVenue,
@@ -44,15 +45,24 @@ export default function VenueForm() {
   const [form, setForm] = useState(initialForm);
   const [loading, setLoading] = useState(isEditing);
   const [notFound, setNotFound] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
 
   // Načtení existujícího areálu při editaci
   useEffect(() => {
     if (!isEditing) return;
     let cancelled = false;
 
-    getVenue(id)
-      .then(venue => {
+    Promise.all([getVenue(id), getMe()])
+      .then(([venue, me]) => {
         if (cancelled) return;
+
+        // NP-03: cizí areál se nesmí ani předvyplnit do formuláře.
+        // Uložení backend odmítne, ale kontakty by uživatel viděl už tady.
+        if (venue.operatorId && me?.id && venue.operatorId !== me.id) {
+          setForbidden(true);
+          return;
+        }
+
         setForm(Object.fromEntries(
           Object.keys(initialForm).map(key => [key, venue[key] ?? ''])
         ));
@@ -200,7 +210,7 @@ export default function VenueForm() {
     );
   }
 
-  if (notFound) {
+  if (notFound || forbidden) {
     return (
       <div className="venue-form-page">
         <BackLink to="/arealy" className="venue-form-back">
@@ -210,7 +220,9 @@ export default function VenueForm() {
 
         <h1>Areál nebyl nalezen</h1>
         <p>
-          Požadovaný areál neexistuje nebo byl smazán.
+          {forbidden
+            ? 'Tento areál patří jinému provozovateli.'
+            : 'Požadovaný areál neexistuje nebo byl smazán.'}
         </p>
       </div>
     );
