@@ -1,43 +1,51 @@
-import { SPORTS_GROUNDS, freeSlotsFor } from './searchFixtures';
-import { addDays, fromIsoDate, toIsoDate, today } from '../utils/searchParams';
+import { apiFetch } from './api';
 
 // ==========================================
 // VYHLEDÁVÁNÍ SPORTOVIŠŤ (BUC-01)
 // ==========================================
 //
-// Jediné místo, které komponenty volají. Teď čte pevná data ze
-// searchFixtures.js; až vznikne booking služba, přepíše se tělo
-// searchSportsGrounds na apiFetch('/booking/sportsGround/search?...')
-// a komponenty se nezmění.
+// Jediné místo, které komponenty volají.
+// Backend: GET /booking/sportsGround/search?sportCode=…&city=…&date=RRRR-MM-DD
+// Odpověď: { date, itemList, nextAvailableDate }
+// Položka:  { sportsGround: { id, name, surface, coverType, sport },
+//             venue: { id, name, street, city },
+//             freeSlotCount, priceFrom, averageRating, ratingCount }
+//
+// Sport, město i datum jsou povinné a hledat smí jen přihlášený sportovec –
+// formulář proto kritéria kontroluje už před odesláním.
 
-// Kolik dní dopředu se hledá nejbližší volný termín.
-const NEXT_FREE_HORIZON = 14;
+// Karta výsledku čeká sportoviště naplocho, backend posílá sportoviště
+// a areál zvlášť. Mapování je tady, ať komponenty o tvaru API nevědí.
+function mapSearchResult(item) {
+  const { sportsGround, venue } = item;
 
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function dayOffsetOf(isoDate) {
-  const date = fromIsoDate(isoDate);
-  if (!date) {
-    return 0;
-  }
-  const diff = date.getTime() - today().getTime();
-  return Math.round(diff / 86400000);
+  return {
+    id: sportsGround.id,
+    name: sportsGround.name,
+    surface: sportsGround.surface,
+    coverType: sportsGround.coverType,
+    sportCode: sportsGround.sport?.code ?? '',
+    sportName: sportsGround.sport?.name ?? '',
+    venueId: venue.id,
+    venue: {
+      id: venue.id,
+      name: venue.name,
+      street: venue.street,
+      city: venue.city
+    },
+    // Cena od = nejnižší cena volného slotu v hledaný den.
+    regularPrice: Number(item.priceFrom),
+    freeSlotCount: item.freeSlotCount,
+    // Bez hodnocení se hvězdička na kartě vůbec neukáže, proto null.
+    rating:
+      item.averageRating == null
+        ? null
+        : { average: Number(item.averageRating), count: item.ratingCount ?? 0 }
+  };
 }
 
-function matchesCriteria(item, { sport, lokalita }) {
-  if (sport && item.sportCode !== sport) {
-    return false;
-  }
-  if (lokalita) {
-    const needle = lokalita.trim().toLowerCase();
-    const haystack = `${item.venue.city} ${item.venue.cityPart}`.toLowerCase();
-    if (!haystack.includes(needle)) {
-      return false;
-    }
-  }
-  return true;
-}
-
+// Backend řadí podle názvu areálu, obrazovka nabízí i cenu a hodnocení.
+// Přeřadit se dá až po namapování, kde jsou hodnoty naplocho.
 function sortItems(itemList, sort) {
   const sorted = [...itemList];
   if (sort === 'rating') {
@@ -49,63 +57,20 @@ function sortItems(itemList, sort) {
   return sorted.sort((a, b) => a.regularPrice - b.regularPrice);
 }
 
-// Z pevných dat udělá položku výsledku. Stejnou funkci použije i reálné
-// API – jen jí přijde dtoOut z backendu.
-export function mapSearchResult(item, dayOffset) {
-  const date = toIsoDate(addDays(today(), dayOffset));
-  const slots = freeSlotsFor(item.id, dayOffset);
-
-  return {
-    id: item.id,
-    venueId: item.venueId,
-    sportCode: item.sportCode,
-    sportName: item.sportName,
-    name: item.name,
-    surface: item.surface,
-    coverType: item.coverType,
-    status: item.status,
-    regularPrice: item.regularPrice,
-    peakPrice: item.peakPrice,
-    priceList: item.priceList,
-    openingHours: item.openingHours,
-    venue: item.venue,
-    photoUrl: item.photoUrl,
-    rating: item.rating,
-    availability: { date, ...slots }
-  };
-}
-
-// Nejbližší další den, kdy je na zadaná kritéria aspoň jedno volné
-// sportoviště. Vrací ISO datum nebo null.
-function findNextFreeDate(criteria, fromOffset) {
-  for (let offset = fromOffset + 1; offset <= fromOffset + NEXT_FREE_HORIZON; offset += 1) {
-    const found = SPORTS_GROUNDS.some(
-      item => matchesCriteria(item, criteria) && item.freeDayOffsets.includes(offset)
-    );
-    if (found) {
-      return toIsoDate(addDays(today(), offset));
-    }
-  }
-  return null;
-}
-
 export async function searchSportsGrounds({ sport, lokalita, datum, sort } = {}) {
-  // Krátká prodleva, ať se dá vyzkoušet stav načítání.
-  await delay(200);
+  const query = new URLSearchParams({
+    sportCode: sport ?? '',
+    city: (lokalita ?? '').trim(),
+    date: datum ?? ''
+  });
 
-  const criteria = { sport, lokalita };
-  const dayOffset = dayOffsetOf(datum);
-
-  const matching = SPORTS_GROUNDS.filter(item => matchesCriteria(item, criteria));
-  const free = matching.filter(item => item.freeDayOffsets.includes(dayOffset));
-  const itemList = sortItems(free.map(item => mapSearchResult(item, dayOffset)), sort);
+  const data = await apiFetch(`/booking/sportsGround/search?${query}`);
+  const itemList = sortItems((data.itemList ?? []).map(mapSearchResult), sort);
 
   return {
     itemList,
     total: itemList.length,
-    criteria: { sport, lokalita, datum, sort },
-    // Pro prázdný stav: kdy je nejbližší volno a kam rozšířit hledání.
-    nextFreeDate: itemList.length === 0 ? findNextFreeDate(criteria, dayOffset) : null,
-    widerAreaCity: lokalita ? `${lokalita.trim()} a okolí` : null
+    // Pro prázdný stav (1.2-A1): kdy je nejbližší volno.
+    nextFreeDate: data.nextAvailableDate ?? null
   };
 }
