@@ -52,7 +52,7 @@ cd BDMI-2026-zima
 | Auth service | `services/auth/` | 4001 | registrace, přihlášení, role, vydávání JWT |
 | Venue service | `services/venue/` | 4002 | areály a sportoviště |
 | Booking service | `services/booking/` | 4003 | volné sloty sportoviště (`sportsGround/getAvailability`), vyhledávání (`sportsGround/search`) a vytvoření rezervace (`reservation/create`) |
-| Review service | `services/review/` | 4004 | hodnocení (zatím jen kostra s `/health`) |
+| Review service | `services/review/` | 4004 | hodnocení proběhlých rezervací (`rating/create`) a seznam hodnocení s průměrem (`rating/list`) |
 | Audit service | `services/audit/` | 4005 | interní audit, volají ho jen jiné služby |
 | MySQL | (Docker image) | 3306 | databáze `rezervace_sportovist` |
 | Frontend | `frontend/` | 5173 | React aplikace (Vite) |
@@ -88,14 +88,16 @@ cp services/booking/.env.example services/booking/.env
 ```
 
 ```bash
+cp services/review/.env.example services/review/.env
+```
+
+```bash
 cp services/audit/.env.example services/audit/.env
 ```
 
 ```bash
 cp frontend/.env.example frontend/.env
 ```
-
-Review service zatím žádnou konfiguraci nepotřebuje.
 
 ### 4.2 JWT klíče (povinné)
 
@@ -124,7 +126,7 @@ a vložte ho do `services/audit/.env` jako `SYSTEM_KEY=...`. Stejnou hodnotu bud
 
 ### 4.4 Připojení k databázi
 
-Auth, Venue a Booking service potřebují MySQL. Hodnoty `DB_*` v `services/auth/.env`, `services/venue/.env` a `services/booking/.env` nastavte podle toho, jakou databázi používáte:
+Auth, Venue, Booking a Review service potřebují MySQL. Hodnoty `DB_*` v `services/auth/.env`, `services/venue/.env`, `services/booking/.env` a `services/review/.env` nastavte podle toho, jakou databázi používáte:
 
 | Proměnná | Lokální MySQL z Dockeru, služby přes `npm start` (varianta B) | Vše v Dockeru (varianta A) | Sdílená týmová DB |
 |---|---|---|---|
@@ -141,9 +143,9 @@ MYSQL_ROOT_PASSWORD=root
 LOCAL_DB_PASSWORD=app_local
 ```
 
-Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD` v obou službách.
+Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD` ve všech službách s databází.
 
-> **Poznámka k variantě A:** `docker-compose.yml` u Auth i Venue service přepisuje `DB_HOST` na `mysql` (název kontejneru databáze). V `.env` proto může zůstat `127.0.0.1` a stejné soubory fungují v obou variantách.
+> **Poznámka k variantě A:** `docker-compose.yml` u Auth, Venue, Booking i Review service přepisuje `DB_HOST` na `mysql` (název kontejneru databáze). V `.env` proto může zůstat `127.0.0.1` a stejné soubory fungují v obou variantách.
 
 ### 4.5 Ostatní proměnné
 
@@ -156,6 +158,8 @@ Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD`
 | | `FRONTEND_URL` | `http://localhost:5173` | použije se v odkazu pro obnovu hesla |
 | | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | nevyplněno | volitelné, přihlášení přes Google |
 | | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URI` | nevyplněno | volitelné, přihlášení přes Microsoft |
+| `services/review/.env` | `GATEWAY_INTERNAL_SECRET` | stejná hodnota jako v `gateway/.env` | služba přijme jen požadavky z gateway; bez této proměnné se nespustí |
+| | `BOOKING_URL` | `http://127.0.0.1:4003` | adresa Booking service, přes kterou Review ověřuje autora a stav rezervace (v Dockeru ji přepíše `docker-compose.yml`) |
 | `frontend/.env` | `VITE_API_URL` | `http://localhost:4000` | adresa gateway, kterou volá frontend |
 
 Bez vyplněných OAuth proměnných vrací `signInWithProvider` chybu `providerNotSupported`. Registrace a přihlášení e-mailem a heslem fungují i bez nich.
@@ -174,7 +178,7 @@ Bez vyplněných OAuth proměnných vrací `signInWithProvider` chybu `providerN
 docker compose up --build
 ```
 
-Docker sestaví image všech služeb, spustí MySQL a při **prvním** startu (prázdný volume) do ní nahraje tabulky ze souborů `services/auth/db/init.sql`, `services/venue/db/init.sql` a `services/booking/db/init.sql` (v tomto pořadí).
+Docker sestaví image všech služeb, spustí MySQL a při **prvním** startu (prázdný volume) do ní nahraje tabulky ze souborů `services/auth/db/init.sql`, `services/venue/db/init.sql`, `services/booking/db/init.sql` a `services/review/db/init.sql` (v tomto pořadí).
 
 MySQL se při prvním startu inicializuje zhruba 10 až 30 sekund. Pokud Auth nebo Venue service v tu chvíli hlásí chybu připojení k databázi, počkejte a požadavek zopakujte, služby se připojují až při prvním dotazu.
 
@@ -222,6 +226,10 @@ mysql -u rezervace_app -p rezervace_sportovist < services/venue/db/init.sql
 mysql -u rezervace_app -p rezervace_sportovist < services/booking/db/init.sql
 ```
 
+```bash
+mysql -u rezervace_app -p rezervace_sportovist < services/review/db/init.sql
+```
+
 Případně můžete použít sdílenou týmovou databázi, přístupové údaje vám dá správce týmu.
 
 **2. Instalace závislostí.** V každé složce služby spusťte `npm install`:
@@ -260,7 +268,7 @@ cd services/audit && npm start
 cd gateway && npm start
 ```
 
-Každá služba po startu vypíše například `auth bezi, port: 4001`. Pro práci na konkrétní funkci stačí spustit jen gateway a služby, které potřebujete (např. pro správu areálů gateway, auth a venue).
+Každá služba po startu vypíše například `auth bezi, port: 4001`. Pro práci na konkrétní funkci stačí spustit jen gateway a služby, které potřebujete (např. pro správu areálů gateway, auth a venue, pro hodnocení gateway, auth, booking a review).
 
 ---
 

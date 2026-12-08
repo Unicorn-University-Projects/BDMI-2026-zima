@@ -111,7 +111,11 @@ before(async () => {
     BOOKING_MEMORY_DB: "1",
     VENUE_URL: `http://127.0.0.1:${ports.venue}`,
   });
-  startService("review", ports.review);
+  startService("review", ports.review, {
+    GATEWAY_INTERNAL_SECRET: gatewaySecret,
+    REVIEW_MEMORY_DB: "1",
+    BOOKING_URL: `http://127.0.0.1:${ports.booking}`,
+  });
   startService("audit", ports.audit, { SYSTEM_KEY: systemKey });
 
   for (const name of ["auth", "venue", "booking", "review", "audit"]) {
@@ -601,10 +605,11 @@ test("sports ground starts inactive, stays hidden from athletes until hours and 
   assert.equal(athleteGetAfter.body.sportsGround.status, "active");
 });
 
-test("gateway, venue and booking fail fast without GATEWAY_INTERNAL_SECRET", async () => {
+test("gateway, venue, booking and review fail fast without GATEWAY_INTERNAL_SECRET", async () => {
   for (const [name, directory, extraEnv] of [
     ["venue", resolve(repoRoot, "services/venue"), { VENUE_MEMORY_DB: "1" }],
     ["booking", resolve(repoRoot, "services/booking"), { BOOKING_MEMORY_DB: "1", VENUE_URL: "http://127.0.0.1:9" }],
+    ["review", resolve(repoRoot, "services/review"), { REVIEW_MEMORY_DB: "1" }],
     ["gateway", resolve(repoRoot, "gateway"), {}],
   ]) {
     const port = await availablePort();
@@ -1771,4 +1776,82 @@ test("sportsGround/getAvailability works for venue-created grounds in memory mod
   assert.equal(availability.status, 200, JSON.stringify(availability.body));
   assert.equal(availability.body.sportsGround.id, sportsGroundId);
   assert.ok(Array.isArray(availability.body.slotList));
+});
+
+function rateReservation(token, body) {
+  return fetch(serviceUrl("gateway", "/review/rating/create"), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(readJson);
+}
+
+test("rating/create checks author and state of the reservation in booking through the gateway", async () => {
+  const athleteId = "rating-athlete";
+  const athleteToken = createToken("athlete", athleteId);
+  const { sportsGroundId } = await createActiveGroundForBooking({
+    operatorId: "rating-operator",
+    name: "Hodnoceni Kurt",
+  });
+  const created = await createReservation(athleteId, {
+    sportsGroundId,
+    date: nextUtcDateForDayOfWeek(2),
+    startTime: "12:00",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const reservationId = created.body.reservation.id;
+
+  const operator = await rateReservation(createToken("operator", "rating-operator"), { reservationId, stars: 5 });
+  assert.equal(operator.status, 403);
+  assert.equal(operator.body.code, "user/forbidden");
+
+  const notCompleted = await rateReservation(athleteToken, { reservationId, stars: 5, comment: "Super kurt" });
+  assert.equal(notCompleted.status, 409, JSON.stringify(notCompleted.body));
+  assert.deepEqual(notCompleted.body, {
+    code: "rating/create/reservationNotCompleted",
+    message: "Hodnotit lze jen proběhlou rezervaci.",
+    params: { reservationId, state: "created" },
+  });
+
+  const foreign = await rateReservation(createToken("athlete", "rating-foreign-athlete"), {
+    reservationId,
+    stars: 1,
+  });
+  assert.equal(foreign.status, 403);
+  assert.equal(foreign.body.code, "user/forbidden");
+  assert.equal(foreign.body.message, "Hodnotit může jen autor rezervace.");
+
+  const missing = await rateReservation(athleteToken, {
+    reservationId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    stars: 4,
+  });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, "rating/create/reservationNotFound");
+
+  const invalid = await rateReservation(athleteToken, { reservationId, stars: 6 });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.code, "rating/invalidDtoIn");
+  assert.deepEqual(invalid.body.params.invalidFields, ["stars"]);
+
+  const list = await readJson(await fetch(
+    serviceUrl("gateway", `/review/rating/list?sportsGroundId=${sportsGroundId}`),
+    { headers: { Authorization: `Bearer ${athleteToken}` } },
+  ));
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.deepEqual(list.body, {
+    itemList: [],
+    pageInfo: { pageIndex: 0, pageSize: 50, total: 0 },
+    averageRating: null,
+    ratingCount: 0,
+  });
+
+  const unauthenticated = await readJson(await fetch(
+    serviceUrl("gateway", `/review/rating/list?sportsGroundId=${sportsGroundId}`),
+  ));
+  assert.equal(unauthenticated.status, 401);
+
+  const direct = await fetch(serviceUrl("review", `/rating/list?sportsGroundId=${sportsGroundId}`), {
+    headers: { "X-User-Id": athleteId, "X-User-Role": "athlete" },
+  });
+  assert.equal(direct.status, 403);
 });
