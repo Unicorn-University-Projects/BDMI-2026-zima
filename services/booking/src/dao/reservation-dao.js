@@ -33,6 +33,16 @@ function formatTime(value) {
   return text;
 }
 
+function formatDateTime(value) {
+  if (value == null) return null;
+  if (value instanceof Date) return value.toISOString();
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(text)) {
+    return new Date(`${text.replace(" ", "T")}Z`).toISOString();
+  }
+  return text;
+}
+
 function mapReservation(row) {
   if (!row) return null;
   return {
@@ -45,6 +55,7 @@ function mapReservation(row) {
     state: row.state,
     note: row.note ?? null,
     rejectionReason: row.rejectionReason ?? null,
+    cancelledAt: formatDateTime(row.cancelledAt),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt ?? null,
   };
@@ -88,6 +99,7 @@ async function create(reservation) {
       state: "created",
       note: reservation.note ?? null,
       rejectionReason: null,
+      cancelledAt: null,
       createdAt: now,
       updatedAt: null,
     };
@@ -98,8 +110,8 @@ async function create(reservation) {
   try {
     await pool.execute(
       `INSERT INTO reservations
-        (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason)
-       VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL)`,
+        (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason, cancelledAt)
+       VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL, NULL)`,
       [
         reservation.id,
         reservation.sportsGroundId,
@@ -186,6 +198,9 @@ async function listActiveBySportsGroundAndDate(sportsGroundId, date) {
 }
 
 async function updateState(id, expectedState, newState, rejectionReason) {
+  const nowIso = new Date().toISOString();
+  const setCancelledAt = newState === "cancelled";
+
   if (useMemory) {
     const row = memoryStore.state.reservations.get(id);
     if (!row || row.state !== expectedState) return null;
@@ -193,26 +208,50 @@ async function updateState(id, expectedState, newState, rejectionReason) {
     if (rejectionReason !== undefined) {
       row.rejectionReason = rejectionReason;
     }
-    row.updatedAt = new Date().toISOString();
+    if (setCancelledAt) {
+      row.cancelledAt = nowIso;
+    }
+    row.updatedAt = nowIso;
     return mapReservation(row);
   }
 
   const params = [newState];
-  let rejectionSql = "";
+  let extraSql = "";
   if (rejectionReason !== undefined) {
-    rejectionSql = ", rejectionReason = ?";
+    extraSql += ", rejectionReason = ?";
     params.push(rejectionReason);
+  }
+  if (setCancelledAt) {
+    extraSql += ", cancelledAt = ?";
+    params.push(nowIso.slice(0, 19).replace("T", " "));
   }
   params.push(id, expectedState);
 
   const [result] = await pool.execute(
     `UPDATE reservations
-     SET state = ?${rejectionSql}
+     SET state = ?${extraSql}
      WHERE id = ? AND state = ?`,
     params,
   );
   if (result.affectedRows === 0) return null;
   return get(id);
+}
+
+async function listByAthlete(athleteId) {
+  if (useMemory) {
+    return [...memoryStore.state.reservations.values()]
+      .filter((item) => item.athleteId === athleteId)
+      .map(mapReservation)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+  }
+
+  const [rows] = await pool.execute(
+    `SELECT * FROM reservations
+     WHERE athleteId = ?
+     ORDER BY \`date\` ASC, startTime ASC`,
+    [athleteId],
+  );
+  return rows.map(mapReservation);
 }
 
 async function listByVenue(venueId, { state, dateFrom, dateTo } = {}, requestContext = {}) {
@@ -310,6 +349,7 @@ export default {
   getActiveBySlot,
   listActiveBySportsGroundAndDate,
   listActiveBySportsGroundListAndDateRange,
+  listByAthlete,
   listByVenue,
   updateState,
   updateStateToCompleted,
