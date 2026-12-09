@@ -222,6 +222,18 @@ mysql -u rezervace_app -p rezervace_sportovist < services/venue/db/init.sql
 mysql -u rezervace_app -p rezervace_sportovist < services/booking/db/init.sql
 ```
 
+Pokud už databáze běží ze staršího schématu (Docker volume / sdílená týmová DB), spusťte i idempotentní migrace ze složky `db/migrations/`:
+
+```bash
+mysql -u USER -p rezervace_sportovist < db/migrations/001_sync_venue_schema.sql
+```
+
+```bash
+mysql -u USER -p rezervace_sportovist < db/migrations/002_reservations_cancelled_at.sql
+```
+
+Migrace `002` přidává sloupec `reservations.cancelledAt`. Účet aplikace často nemá `ALTER TABLE` – v tom případě ji musí spustit správce DB. Booking service při startu sloupec zkontroluje přes `information_schema`; když chybí, služba nespadne (storno dál funguje, `cancelledAt` se jen nepersistuje do DB).
+
 Případně můžete použít sdílenou týmovou databázi, přístupové údaje vám dá správce týmu.
 
 **2. Instalace závislostí.** V každé složce služby spusťte `npm install`:

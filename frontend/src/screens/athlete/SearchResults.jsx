@@ -16,8 +16,7 @@ import '../../styles/search.css';
 // ==========================================
 //
 // Obrazovka jen skládá komponenty. Kritéria, výsledky a akce drží
-// SearchProvider; data zatím chodí z pevných hodnot v calls/searchFixtures.js,
-// protože booking služba neexistuje.
+// SearchProvider; data přicházejí z /booking/sportsGround/search.
 
 function SearchResultsContent() {
   const { criteria, result, loading, error, search, setSort, pickDate, widenArea } = useSearch();

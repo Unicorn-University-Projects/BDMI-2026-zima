@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, beforeEach, test } from "node:test";
+import { ATHLETE, GROUND, OPERATOR, startBooking } from "./helpers.js";
+
+let booking;
+
+before(async () => {
+  booking = await startBooking();
+});
+
+beforeEach(() => {
+  booking.reset();
+});
+
+after(async () => {
+  await booking.close();
+});
+
+function seedReservation({
+  sportsGroundId = GROUND.lipaCourt1,
+  date,
+  startTime,
+  state = "created",
+  athleteId = ATHLETE["X-User-Id"],
+} = {}) {
+  const id = randomUUID();
+  booking.memoryStore.state.reservations.set(id, {
+    id,
+    sportsGroundId,
+    athleteId,
+    date,
+    startTime,
+    price: 300,
+    state,
+    note: null,
+    rejectionReason: null,
+    cancelledAt: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: null,
+  });
+  return id;
+}
+
+test("athlete can cancel exactly 24h before slot start and gets cancelledAt", async () => {
+  booking.clock.setNow("2026-11-23T10:00:00+01:00");
+  const id = seedReservation({ date: "2026-11-24", startTime: "10:00", state: "confirmed" });
+
+  const result = await booking.call("/reservation/cancel", { body: { id } });
+
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.reservation.state, "cancelled");
+  assert.equal(result.body.reservation.rejectionReason, null);
+  assert.ok(result.body.reservation.cancelledAt);
+  assert.equal(result.body.reservation.sportsGroundName, "Tenisový kurt č. 1");
+  assert.ok(result.body.reservation.venueContact?.venueId);
+});
+
+test("athlete cancel 23h59m before slot fails with venueContact", async () => {
+  booking.clock.setNow("2026-11-23T10:01:00+01:00");
+  const id = seedReservation({ date: "2026-11-24", startTime: "10:00", state: "created" });
+
+  const result = await booking.call("/reservation/cancel", { body: { id } });
+
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, "reservation/cancel/tooLate");
+  assert.equal(
+    result.body.message,
+    "Rezervaci lze zrušit nejpozději 24 hodin před začátkem slotu.",
+  );
+  assert.equal(result.body.venueContact?.name, "Sport Park Lípa");
+  assert.equal(booking.memoryStore.state.reservations.get(id).state, "created");
+});
+
+test("cancelled slot is free in getAvailability and can be rebooked", async () => {
+  booking.clock.setNow("2026-11-23T10:00:00+01:00");
+  const date = "2099-06-01";
+  const id = seedReservation({ date, startTime: "11:00", state: "confirmed" });
+
+  const cancelled = await booking.call("/reservation/cancel", { body: { id } });
+  assert.equal(cancelled.status, 200);
+
+  const availability = await booking.call(
+    `/sportsGround/getAvailability?sportsGroundId=${GROUND.lipaCourt1}&date=${date}`,
+  );
+  assert.equal(availability.status, 200);
+  const slot = availability.body.slotList.find((item) => item.startTime === "11:00");
+  assert.equal(slot.status, "free");
+
+  const created = await booking.call("/reservation/create", {
+    body: {
+      sportsGroundId: GROUND.lipaCourt1,
+      date,
+      startTime: "11:00",
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+});
+
+test("repeat cancel and completed cancel are rejected; foreign athlete forbidden", async () => {
+  booking.clock.setNow("2026-11-23T10:00:00+01:00");
+  const cancelledId = seedReservation({
+    date: "2026-11-26",
+    startTime: "12:00",
+    state: "cancelled",
+  });
+  const repeat = await booking.call("/reservation/cancel", { body: { id: cancelledId } });
+  assert.equal(repeat.status, 409);
+  assert.equal(repeat.body.code, "reservation/cancel/invalidState");
+
+  const completedId = seedReservation({
+    date: "2026-11-26",
+    startTime: "13:00",
+    state: "completed",
+  });
+  const completed = await booking.call("/reservation/cancel", { body: { id: completedId } });
+  assert.equal(completed.status, 409);
+
+  const foreignId = seedReservation({
+    sportsGroundId: GROUND.lipaCourt2,
+    date: "2026-11-26",
+    startTime: "14:00",
+    athleteId: "other-athlete",
+  });
+  const foreign = await booking.call("/reservation/cancel", { body: { id: foreignId } });
+  assert.equal(foreign.status, 403);
+
+  const missing = await booking.call("/reservation/cancel", {
+    body: { id: "00000000-0000-4000-8000-000000000099" },
+  });
+  assert.equal(missing.status, 404);
+});
+
+test("listMine returns enriched reservations for athlete", async () => {
+  seedReservation({ date: "2026-11-25", startTime: "09:00" });
+  const result = await booking.call("/reservation/listMine");
+  assert.equal(result.status, 200);
+  assert.equal(result.body.itemList.length, 1);
+  assert.equal(result.body.itemList[0].sportsGroundName, "Tenisový kurt č. 1");
+  assert.equal(result.body.itemList[0].venueName, "Sport Park Lípa");
+  assert.ok(result.body.itemList[0].venueContact);
+
+  const operatorForbidden = await booking.call("/reservation/listMine", {
+    headers: OPERATOR,
+  });
+  assert.equal(operatorForbidden.status, 403);
+});
+
+test("operator cancel requires reason and skips 24h window", async () => {
+  booking.clock.setNow("2026-11-23T20:00:00+01:00");
+  const id = seedReservation({ date: "2026-11-23", startTime: "21:00", state: "confirmed" });
+
+  const missing = await booking.call("/reservation/cancel", {
+    headers: OPERATOR,
+    body: { id },
+  });
+  assert.equal(missing.status, 400);
+
+  const cancelled = await booking.call("/reservation/cancel", {
+    headers: OPERATOR,
+    body: { id, rejectionReason: "údržba" },
+  });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.reservation.rejectionReason, "údržba");
+  assert.ok(cancelled.body.reservation.cancelledAt);
+});

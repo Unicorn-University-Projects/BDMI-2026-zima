@@ -45,6 +45,28 @@ export async function createReservation({ sportsGroundId, date, startTime, note 
   return mapReservation(dtoOut.reservation);
 }
 
+// Seznam rezervací přihlášeného sportovce (US-04 / Moje rezervace).
+// Název sportoviště a kontakt areálu dodává booking – nevolat /venue/venue/list.
+export async function listMyReservations(signal) {
+  const { itemList } = await apiFetch('/booking/reservation/listMine', { signal });
+
+  if (!Array.isArray(itemList)) {
+    throw new Error('Odpověď neobsahuje seznam rezervací.');
+  }
+
+  return itemList.map(reservation => ({
+    ...mapReservation(reservation),
+    endTime: reservation.endTime ?? addOneHour(reservation.startTime),
+    rejectionReason: reservation.rejectionReason ?? '',
+    cancelledAt: reservation.cancelledAt ?? null,
+    sportsGroundName: reservation.sportsGroundName ?? null,
+    venueName: reservation.venueName ?? reservation.venue?.name ?? null,
+    venueAddress: reservation.venueAddress ?? null,
+    venueContact: reservation.venueContact ?? null,
+    venue: reservation.venue ?? null
+  }));
+}
+
 // ==========================================
 // REZERVACE – PŘEHLED A SCHVALOVÁNÍ PROVOZOVATELEM (US-09)
 // ==========================================
