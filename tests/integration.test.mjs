@@ -105,6 +105,7 @@ before(async () => {
   startService("venue", ports.venue, {
     GATEWAY_INTERNAL_SECRET: gatewaySecret,
     VENUE_MEMORY_DB: "1",
+    BOOKING_URL: `http://127.0.0.1:${ports.booking}`,
   });
   startService("booking", ports.booking, {
     GATEWAY_INTERNAL_SECRET: gatewaySecret,
@@ -1670,7 +1671,7 @@ test("reservation/reject cancels with reason, frees the slot and validates dtoIn
 test("reservation/cancel supports operator and athlete rules including 24h window", async () => {
   const operatorId = "cancel-owner";
   const athleteId = "cancel-athlete";
-  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+  const { operatorHeaders, sportsGroundId, venueId } = await createActiveGroundForBooking({
     operatorId,
     name: "Cancel Kurt",
     openFrom: "00:00",
@@ -1697,6 +1698,7 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
   assert.equal(operatorCancel.status, 200, JSON.stringify(operatorCancel.body));
   assert.equal(operatorCancel.body.reservation.state, "cancelled");
   assert.equal(operatorCancel.body.reservation.rejectionReason, "zavřeno");
+  assert.ok(operatorCancel.body.reservation.cancelledAt);
   assert.equal((await createReservation("cancel-athlete-rebook", operatorSlot)).status, 201);
 
   const farSlot = { sportsGroundId, date: nextUtcDateForDayOfWeek(5, 48), startTime: "10:00" };
@@ -1716,6 +1718,8 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
   assert.equal(athleteCancel.status, 200, JSON.stringify(athleteCancel.body));
   assert.equal(athleteCancel.body.reservation.state, "cancelled");
   assert.equal(athleteCancel.body.reservation.rejectionReason, null);
+  assert.ok(athleteCancel.body.reservation.cancelledAt);
+  assert.equal(athleteCancel.body.reservation.sportsGroundName, "Cancel Kurt");
   assert.equal((await createReservation("cancel-athlete-far-rebook", farSlot)).status, 201);
 
   const soonSlot = nextPragueSlotHoursAhead(12);
@@ -1731,6 +1735,13 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
   }));
   assert.equal(tooLate.status, 409);
   assert.equal(tooLate.body.code, "reservation/cancel/tooLate");
+  assert.equal(
+    tooLate.body.message,
+    "Rezervaci lze zrušit nejpozději 24 hodin před začátkem slotu.",
+  );
+  assert.equal(tooLate.body.venueContact?.venueId, venueId);
+  assert.equal(tooLate.body.venueContact?.phoneNumber, "+420777000222");
+  assert.ok(tooLate.body.venueContact?.emailAddress);
 
   const foreign = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
     method: "POST",
@@ -1741,6 +1752,85 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
     body: JSON.stringify({ id: soonReservation.body.reservation.id }),
   }));
   assert.equal(foreign.status, 403);
+
+  const listMine = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/listMine"), {
+    headers: { Authorization: `Bearer ${createToken("athlete", athleteId)}` },
+  }));
+  assert.equal(listMine.status, 200, JSON.stringify(listMine.body));
+  assert.ok(listMine.body.itemList.some((item) => item.id === soonReservation.body.reservation.id));
+  assert.ok(listMine.body.itemList.every((item) => item.sportsGroundName && item.venueContact));
+});
+
+test("setOpeningHoursAndPriceList rejects closing/shortening when future active reservations exist", async () => {
+  const operatorId = "hours-conflict-owner";
+  const athleteId = "hours-conflict-athlete";
+  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+    operatorId,
+    name: "Hours Conflict Kurt",
+    openFrom: "08:00",
+    openTo: "22:00",
+  });
+
+  const slotDate = nextUtcDateForDayOfWeek(1, 48);
+  const created = await createReservation(athleteId, {
+    sportsGroundId,
+    date: slotDate,
+    startTime: "10:00",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const closeDay = await readJson(await fetch(
+    serviceUrl("gateway", "/venue/sportsGround/setOpeningHoursAndPriceList"),
+    {
+      method: "POST",
+      headers: operatorHeaders,
+      body: JSON.stringify({
+        sportsGroundId,
+        openingHours: weekOpeningHours({ openFrom: "08:00", openTo: "22:00", closedDays: [utcDayOfWeek(slotDate)] }),
+        priceList: { basePrice: 400, hasPeak: false },
+      }),
+    },
+  ));
+  assert.equal(closeDay.status, 409, JSON.stringify(closeDay.body));
+  assert.equal(closeDay.body.code, "sportsGround/setOpeningHoursAndPriceList/hasActiveReservations");
+  assert.equal(closeDay.body.conflictingReservations.length, 1);
+  assert.equal(closeDay.body.conflictingReservations[0].id, created.body.reservation.id);
+
+  const shorten = await readJson(await fetch(
+    serviceUrl("gateway", "/venue/sportsGround/setOpeningHoursAndPriceList"),
+    {
+      method: "POST",
+      headers: operatorHeaders,
+      body: JSON.stringify({
+        sportsGroundId,
+        openingHours: weekOpeningHours({ openFrom: "08:00", openTo: "10:00" }),
+        priceList: { basePrice: 400, hasPeak: false },
+      }),
+    },
+  ));
+  assert.equal(shorten.status, 409, JSON.stringify(shorten.body));
+
+  const cancelled = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: created.body.reservation.id, rejectionReason: "údržba" }),
+  }));
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+
+  const afterCancel = await readJson(await fetch(
+    serviceUrl("gateway", "/venue/sportsGround/setOpeningHoursAndPriceList"),
+    {
+      method: "POST",
+      headers: operatorHeaders,
+      body: JSON.stringify({
+        sportsGroundId,
+        openingHours: weekOpeningHours({ openFrom: "08:00", openTo: "22:00", closedDays: [utcDayOfWeek(slotDate)] }),
+        priceList: { basePrice: 420, hasPeak: false },
+      }),
+    },
+  ));
+  assert.equal(afterCancel.status, 200, JSON.stringify(afterCancel.body));
+  assert.equal(afterCancel.body.sportsGround.priceList.regularPrice, 420);
 });
 
 test("reservation/create rejects non-existent DST hour in Europe/Prague", async () => {

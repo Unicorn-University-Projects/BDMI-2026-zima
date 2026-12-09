@@ -602,6 +602,43 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /booking/reservation/listMine:
+    get:
+      tags: [booking]
+      summary: Seznam rezervací přihlášeného sportovce (US-04, US-05)
+      description: |
+        Vrací rezervace přihlášeného sportovce včetně názvu sportoviště, areálu a kontaktu areálu.
+        Přijímá i `POST`.
+      x-profiles: [Athlete]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemList:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/Reservation"
+                        - type: object
+                          properties:
+                            sportsGroundName: { type: [string, "null"] }
+                            venueName: { type: [string, "null"] }
+                            venueAddress: { type: [string, "null"] }
+                            venueContact:
+                              type: [object, "null"]
+                              properties:
+                                venueId: { type: string, format: uuid }
+                                name: { type: string }
+                                phoneNumber: { type: [string, "null"] }
+                                emailAddress: { type: [string, "null"] }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /booking/reservation/listByVenue:
     get:
       tags: [booking]
@@ -945,6 +982,7 @@ components:
         state: { $ref: "#/components/schemas/ReservationState" }
         note: { type: [string, "null"] }
         rejectionReason: { type: [string, "null"], description: Důvod zamítnutí nebo zrušení provozovatelem. }
+        cancelledAt: { type: [string, "null"], format: date-time, description: Čas zrušení nebo zamítnutí (US-05). }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: [string, "null"], format: date-time }
     Rating:
