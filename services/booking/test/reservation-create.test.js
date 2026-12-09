@@ -48,12 +48,7 @@ const activeSlotDuplicate = mysqlError(
 
 function failInsertWith(error) {
   pool.execute = async (sql) => {
-    const text = sql.trim();
-    // ensureSchema: sloupec už existuje → bez ALTER, INSERT dál padá podle testu
-    if (text.includes("information_schema.COLUMNS")) return [[{ ok: 1 }]];
-    if (text.startsWith("ALTER TABLE reservations")) return [{ affectedRows: 0 }];
-    if (text.startsWith("INSERT INTO reservations")) throw error;
-    if (text.startsWith("SELECT * FROM reservations")) return [[]];
+    if (sql.trim().startsWith("INSERT INTO reservations")) throw error;
     throw new Error(`Unexpected query: ${sql}`);
   };
 }

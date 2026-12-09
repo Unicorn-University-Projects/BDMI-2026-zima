@@ -5,7 +5,6 @@
 -- Idempotent: safe to re-run; existing column is skipped.
 --
 -- Sdílená DB: účet aplikace obvykle nemá ALTER TABLE – migraci spusťte jako správce.
--- Booking service při startu sloupec zkontroluje a bez něj běží dál (cancelledAt jen v odpovědi).
 
 SET @db := DATABASE();
 

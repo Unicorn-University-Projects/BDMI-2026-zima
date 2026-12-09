@@ -52,6 +52,12 @@ test("athlete can cancel exactly 24h before slot start and gets cancelledAt", as
   assert.equal(result.body.reservation.state, "cancelled");
   assert.equal(result.body.reservation.rejectionReason, null);
   assert.ok(result.body.reservation.cancelledAt);
+  assert.match(result.body.reservation.cancelledAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(booking.memoryStore.state.reservations.get(id).cancelledAt, result.body.reservation.cancelledAt);
+
+  const loaded = await booking.call(`/reservation/get?id=${id}`);
+  assert.equal(loaded.status, 200);
+  assert.equal(loaded.body.reservation.cancelledAt, result.body.reservation.cancelledAt);
   assert.equal(result.body.reservation.sportsGroundName, "Tenisový kurt č. 1");
   assert.ok(result.body.reservation.venueContact?.venueId);
 });
@@ -163,4 +169,8 @@ test("operator cancel requires reason and skips 24h window", async () => {
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
   assert.equal(cancelled.body.reservation.rejectionReason, "údržba");
   assert.ok(cancelled.body.reservation.cancelledAt);
+  assert.equal(
+    booking.memoryStore.state.reservations.get(id).cancelledAt,
+    cancelled.body.reservation.cancelledAt,
+  );
 });

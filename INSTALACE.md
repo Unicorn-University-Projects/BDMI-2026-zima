@@ -232,7 +232,7 @@ mysql -u USER -p rezervace_sportovist < db/migrations/001_sync_venue_schema.sql
 mysql -u USER -p rezervace_sportovist < db/migrations/002_reservations_cancelled_at.sql
 ```
 
-Migrace `002` přidává sloupec `reservations.cancelledAt`. Účet aplikace často nemá `ALTER TABLE` – v tom případě ji musí spustit správce DB. Booking service při startu sloupec zkontroluje přes `information_schema`; když chybí, služba nespadne (storno dál funguje, `cancelledAt` se jen nepersistuje do DB).
+Migrace `002` přidává sloupec `reservations.cancelledAt`. Účet aplikace často nemá `ALTER TABLE` – v tom případě ji musí spustit správce DB.
 
 Případně můžete použít sdílenou týmovou databázi, přístupové údaje vám dá správce týmu.
 

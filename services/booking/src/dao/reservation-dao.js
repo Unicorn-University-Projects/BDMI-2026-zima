@@ -1,5 +1,4 @@
 import pool, { useMemory } from "../db.js";
-import ensureSchema, { hasCancelledAtColumn } from "./ensure-schema.js";
 import memoryStore from "./memory-store.js";
 import { getPragueDateTime, hasSlotEnded } from "../utils/slot.js";
 const ACTIVE_STATES = ["created", "confirmed"];
@@ -108,39 +107,21 @@ async function create(reservation) {
     return mapReservation(row);
   }
 
-  await ensureSchema();
   try {
-    if (hasCancelledAtColumn()) {
-      await pool.execute(
-        `INSERT INTO reservations
-          (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason, cancelledAt)
-         VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL, NULL)`,
-        [
-          reservation.id,
-          reservation.sportsGroundId,
-          reservation.athleteId,
-          reservation.date,
-          reservation.startTime,
-          reservation.price,
-          reservation.note ?? null,
-        ],
-      );
-    } else {
-      await pool.execute(
-        `INSERT INTO reservations
-          (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason)
-         VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL)`,
-        [
-          reservation.id,
-          reservation.sportsGroundId,
-          reservation.athleteId,
-          reservation.date,
-          reservation.startTime,
-          reservation.price,
-          reservation.note ?? null,
-        ],
-      );
-    }
+    await pool.execute(
+      `INSERT INTO reservations
+        (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason, cancelledAt)
+       VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL, NULL)`,
+      [
+        reservation.id,
+        reservation.sportsGroundId,
+        reservation.athleteId,
+        reservation.date,
+        reservation.startTime,
+        reservation.price,
+        reservation.note ?? null,
+      ],
+    );
   } catch (error) {
     if (isActiveSlotConflict(error)) {
       throw new SlotTakenError(reservation);
@@ -154,7 +135,6 @@ async function get(id) {
   if (useMemory) {
     return mapReservation(memoryStore.state.reservations.get(id));
   }
-  await ensureSchema();
   const [rows] = await pool.execute("SELECT * FROM reservations WHERE id = ?", [id]);
   return mapReservation(rows[0]);
 }
@@ -235,14 +215,13 @@ async function updateState(id, expectedState, newState, rejectionReason) {
     return mapReservation(row);
   }
 
-  await ensureSchema();
   const params = [newState];
   let extraSql = "";
   if (rejectionReason !== undefined) {
     extraSql += ", rejectionReason = ?";
     params.push(rejectionReason);
   }
-  if (setCancelledAt && hasCancelledAtColumn()) {
+  if (setCancelledAt) {
     extraSql += ", cancelledAt = ?";
     params.push(nowIso.slice(0, 19).replace("T", " "));
   }
@@ -255,12 +234,7 @@ async function updateState(id, expectedState, newState, rejectionReason) {
     params,
   );
   if (result.affectedRows === 0) return null;
-  const updated = await get(id);
-  // Dokud migrace 002 neproběhne, sloupec v DB není – v odpovědi stejně vrátíme čas zrušení.
-  if (updated && setCancelledAt && !hasCancelledAtColumn() && updated.cancelledAt == null) {
-    return { ...updated, cancelledAt: nowIso };
-  }
-  return updated;
+  return get(id);
 }
 
 async function listByAthlete(athleteId) {
@@ -271,7 +245,6 @@ async function listByAthlete(athleteId) {
       .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
   }
 
-  await ensureSchema();
   const [rows] = await pool.execute(
     `SELECT * FROM reservations
      WHERE athleteId = ?
