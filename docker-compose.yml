@@ -59,6 +59,15 @@ services:
     build: ./services/review
     networks:
       - backend
+    env_file:
+      - path: ./services/review/.env
+        required: false
+    environment:
+      DB_HOST: mysql
+      BOOKING_URL: http://booking:4003
+    depends_on:
+      - mysql
+      - booking
 
   audit:
     build: ./services/audit
@@ -83,6 +92,7 @@ services:
       - ./services/auth/db/init.sql:/docker-entrypoint-initdb.d/1-auth.sql
       - ./services/venue/db/init.sql:/docker-entrypoint-initdb.d/2-venue.sql
       - ./services/booking/db/init.sql:/docker-entrypoint-initdb.d/3-booking.sql
+      - ./services/review/db/init.sql:/docker-entrypoint-initdb.d/4-review.sql
     networks:
       - backend
 
