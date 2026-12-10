@@ -430,6 +430,8 @@ paths:
         Přijímá i `PUT`. Otevírací doba musí obsahovat všech 7 dní (1 = pondělí),
         aspoň jeden otevřený. Časy jsou celé hodiny (`HH:00`, konec až `24:00`).
         Ceny 1–99 999 Kč, nejvýš 2 desetinná místa. Špička musí ležet v otevírací době.
+        Změnu nejde uložit, pokud by budoucí aktivní rezervace (stav `created` nebo `confirmed`)
+        ležela mimo novou otevírací dobu. Služba pak vrátí 409 a seznam těchto rezervací.
       x-profiles: [Operator]
       requestBody:
         required: true
@@ -452,6 +454,28 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`sportsGround/setOpeningHoursAndPriceList/hasActiveReservations` – zkrácení otevírací doby nebo zavření dne koliduje s aktivními rezervacemi. Nejdřív je potřeba je zrušit."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    properties:
+                      params:
+                        type: object
+                        properties:
+                          sportsGroundId: { type: string, format: uuid }
+                      conflictingReservations:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            date: { type: string, format: date }
+                            startTime: { type: string, example: "10:00" }
+                            state: { type: string, enum: [created, confirmed] }
 
   # ---------- booking ----------
   /booking/sportsGround/search:
