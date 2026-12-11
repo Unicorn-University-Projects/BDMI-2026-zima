@@ -32,6 +32,9 @@ import ReservationDetail from './screens/operator/ReservationDetail';
 import SearchResults from './screens/athlete/SearchResults';
 import ReservationSummary from './screens/athlete/ReservationSummary';
 import AthleteSportsGroundDetail from './screens/athlete/AthleteSportsGroundDetail';
+import MyReservations from './screens/athlete/MyReservations';
+import RateReservation from './screens/athlete/RateReservation';
+import SportsGroundRatings from './screens/athlete/SportsGroundRatings';
 
 // Pomocné funkce
 import { pragueToday } from './utils/slotDates';
@@ -324,6 +327,17 @@ function Root() {
         }
       />
 
+      {/* Hodnocení sportoviště (sportovec) – výpis hodnocení s průměrem.
+          Stojí nad detailem sportoviště, ať ho delší cesta nepřebije. */}
+      <Route
+        path="/sportoviste/:sportsGroundId/hodnoceni"
+        element={
+          <RequireAuth>
+            <SportsGroundRatings />
+          </RequireAuth>
+        }
+      />
+
       {/* Detail sportoviště (sportovec) – adresa /sportoviste/<uuid>?datum=2026-11-03.
           Má horní lištu sportovce, ne boční panel provozovatele. */}
       <Route
@@ -331,6 +345,30 @@ function Root() {
         element={
           <RequireAuth>
             <AthleteSportsGroundDetail />
+          </RequireAuth>
+        }
+      />
+
+      {/* Moje rezervace (sportovec). Obrazovka existovala, ale cesta k ní
+          chyběla – odkaz v horní liště i po vytvoření rezervace končil na
+          nenalezené stránce. Hodnocení se na ni vrací, proto je tady. */}
+      <Route
+        path="/moje-rezervace"
+        element={
+          <RequireAuth>
+            <MyReservations />
+          </RequireAuth>
+        }
+      />
+
+      {/* Hodnocení sportoviště (sportovec) – adresa nese rezervaci, která se
+          hodnotí: /moje-rezervace/<uuid>/hodnoceni. Chodí se sem z historie
+          rezervací, hlavičku má jako ostatní obrazovky sportovce. */}
+      <Route
+        path="/moje-rezervace/:reservationId/hodnoceni"
+        element={
+          <RequireAuth>
+            <RateReservation />
           </RequireAuth>
         }
       />

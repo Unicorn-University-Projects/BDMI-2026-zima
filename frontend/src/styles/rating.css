@@ -1,0 +1,467 @@
+/* ==========================================
+   OHODNOTIT SPORTOVIŠTĚ (US-07)
+   ==========================================
+
+   Jen části, které v projektu ještě nebyly. Horní lištu, pozadí
+   s přechodem i pole komentáře obrazovka přebírá (search.css,
+   reservation.css), tady zůstávají hvězdičky a hlavička formuláře. */
+
+.rating-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-24);
+  /* Formulář je v návrhu užší než zbytek aplikace. */
+  max-width: 640px;
+  padding-top: 40px;
+}
+
+.rating-page > * {
+  width: 100%;
+}
+
+.rating-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-6);
+  width: auto;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-action-ghost-text);
+  text-decoration: none;
+}
+
+.rating-back:hover {
+  text-decoration: underline;
+}
+
+.rating-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  color: var(--color-text-primary);
+}
+
+/* ---------- Čeho se hodnocení týká ---------- */
+
+.rating-context {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-16);
+  box-sizing: border-box;
+  padding: var(--spacing-16);
+  background: var(--color-bg-muted);
+  border-radius: var(--radius-card);
+}
+
+.rating-context-thumb {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+}
+
+.rating-context-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.rating-context-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.rating-context-when {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Formulář ---------- */
+
+.rating-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-24);
+}
+
+.rating-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-12);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rating-legend {
+  padding: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--color-text-primary);
+}
+
+/* ---------- Hvězdičky ---------- */
+
+.rating-input {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+}
+
+.rating-stars {
+  display: flex;
+  gap: var(--spacing-8);
+}
+
+/* Dotyková plocha je podle návrhu 44×44, i když hvězdička měří 36. */
+.rating-star {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  color: var(--color-status-warning);
+  cursor: pointer;
+}
+
+/* Přepínač zůstává v DOM kvůli klávesnici a čtečce, jen ho není vidět. */
+.rating-star input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rating-star input:focus-visible ~ svg {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.rating-input-invalid .rating-star {
+  color: var(--color-status-danger);
+}
+
+.rating-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-text-tertiary);
+}
+
+/* Po výběru popis volbu potvrzuje, proto výraznější barva než u výzvy. */
+.rating-input-chosen .rating-hint {
+  color: var(--color-text-primary);
+}
+
+.rating-input-invalid .rating-hint {
+  color: var(--color-status-danger-hover);
+}
+
+.rating-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-status-danger-hover);
+}
+
+/* ==========================================
+   HODNOCENÍ SPORTOVCŮ (výpis hodnocení sportoviště)
+   ========================================== */
+
+/* Výpis je na plnou šířku aplikace, ne jako úzký formulář. */
+.rating-page-wide {
+  max-width: 1200px;
+}
+
+.rating-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-32);
+}
+
+/* ---------- Souhrn vlevo ---------- */
+
+.rating-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-16);
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: 340px;
+  padding: var(--spacing-24);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sheet);
+  /* PlaySpot/Elevation/1 z návrhu. */
+  box-shadow: 0 6px 20px #1714290f, 0 1px 2px #1714290a;
+}
+
+.rating-summary-score {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-16);
+}
+
+.rating-summary-average {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.rating-summary-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+
+.rating-summary-stars {
+  display: inline-flex;
+  gap: var(--spacing-2);
+  color: var(--color-status-warning);
+}
+
+.rating-summary-count {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.rating-summary-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Rozložení hvězdiček ---------- */
+
+.rating-summary-distribution {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+}
+
+.rating-summary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-text-secondary);
+}
+
+.rating-summary-label {
+  flex-shrink: 0;
+  width: 28px;
+}
+
+.rating-summary-bar {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  background: var(--color-bg-muted);
+  border-radius: 4px;
+}
+
+.rating-summary-bar-fill {
+  display: block;
+  height: 8px;
+  background: var(--color-action-primary);
+  border-radius: 4px;
+}
+
+/* ---------- Seznam hodnocení vpravo ---------- */
+
+.rating-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-12);
+  min-width: 0;
+}
+
+/* ==========================================
+   HODNOCENÍ ODESLÁNO
+   ========================================== */
+
+.rating-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-24);
+  /* Poděkování je v návrhu užší než formulář. */
+  max-width: 560px;
+  /* 40 px má stránka, zbytek dorovnává odsazení 96 px z návrhu. */
+  margin: 56px auto 0;
+  text-align: center;
+}
+
+/* Zelené kolečko s fajkou je totéž jako u vytvořené rezervace,
+   jen tady o odsazení rozhoduje mezera kontejneru. */
+.rating-done .reservation-done-check {
+  margin-top: 0;
+}
+
+.rating-done-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+}
+
+.rating-done h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  color: var(--color-text-primary);
+}
+
+.rating-done-note {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Karta odeslaného hodnocení ---------- */
+
+.rating-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--spacing-16);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-card);
+  /* PlaySpot/Elevation/1 z návrhu. */
+  box-shadow: 0 1px 2px #1714290a, 0 6px 20px #1714290f;
+  text-align: left;
+}
+
+.rating-review-head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-12);
+}
+
+.rating-review-avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--color-action-subtle);
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-action-on-subtle);
+}
+
+.rating-review-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.rating-review-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.rating-review-meta {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-text-tertiary);
+}
+
+.rating-review-stars {
+  display: inline-flex;
+  gap: var(--spacing-2);
+  color: var(--color-status-warning);
+}
+
+.rating-review-badge {
+  flex-shrink: 0;
+  padding: var(--spacing-2) var(--spacing-8);
+  background: var(--color-accent-subtle);
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-accent-on-subtle);
+}
+
+.rating-review-comment {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-text-primary);
+}
+
+.rating-done-actions {
+  display: flex;
+  gap: var(--spacing-12);
+  width: 100%;
+}
+
+.rating-done-actions .ps-btn {
+  flex: 1;
+}
+
+@media (max-width: 960px) {
+  .rating-columns {
+    flex-direction: column;
+  }
+
+  .rating-summary {
+    width: 100%;
+  }
+
+  .rating-list {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .rating-page {
+    padding-top: var(--spacing-24);
+  }
+
+  .rating-done {
+    margin-top: var(--spacing-24);
+  }
+
+  .rating-done-actions {
+    flex-direction: column;
+  }
+}

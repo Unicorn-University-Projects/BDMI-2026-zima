@@ -72,6 +72,13 @@ function ReservationCard({ reservation, onShow }) {
       <ReservationFacts reservation={reservation} />
       <div className="my-reservations-actions">
         <button type="button" className="ps-btn ps-btn-outline" onClick={onShow}>Zobrazit</button>
+        {/* Hodnotit jde jen proběhlá rezervace, u ostatních stavů by
+            review service vrátila 409. */}
+        {state === 'completed' && (
+          <Link className="ps-btn ps-btn-primary" to={`/moje-rezervace/${reservation.id}/hodnoceni`}>
+            Ohodnotit
+          </Link>
+        )}
       </div>
     </li>
   );

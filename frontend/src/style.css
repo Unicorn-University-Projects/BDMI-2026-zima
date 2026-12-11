@@ -50,6 +50,12 @@
   --color-status-danger-hover: #a41f31;
   --color-status-danger-subtle: #fef4f4;
 
+  /* Přízvuk – odznak „Nové“ u právě odeslaného hodnocení.
+     Hodnoty se kryjí s volným slotem níž, ale význam je jiný: kdyby se
+     barvy slotů měnily, odznak hodnocení s nimi jít nemá. */
+  --color-accent-subtle: #e2fef9;
+  --color-accent-on-subtle: #01504b;
+
   /* Hodinové sloty */
   --color-slot-available-bg: #e2fef9;
   --color-slot-available-border: #0b9c90;
