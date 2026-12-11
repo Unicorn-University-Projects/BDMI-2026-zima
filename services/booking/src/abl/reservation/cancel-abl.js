@@ -1,9 +1,13 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
+import clock from "../../utils/clock.js";
 import { getOwnedSportsGround } from "../../utils/ownership.js";
+import { enrichReservation, mapVenueContact } from "../../utils/reservation-details.js";
 import { canAthleteCancel } from "../../utils/slot.js";
 import { forbidden, invalidDtoIn, normalizeText, trimDtoIn, unauthenticated } from "../../utils/validation.js";
+import sportsGroundDao from "../../dao/sports-ground-dao.js";
+import venueDao from "../../dao/venue-dao.js";
 
 const ajv = new Ajv({ allErrors: true });
 addFormats(ajv);
@@ -20,6 +24,15 @@ const schema = {
 
 const validate = ajv.compile(schema);
 const cancellableStates = ["created", "confirmed"];
+const TOO_LATE_MESSAGE = "Rezervaci lze zrušit nejpozději 24 hodin před začátkem slotu.";
+
+async function loadVenueContact(sportsGroundId, requestContext) {
+  const sportsGround = await sportsGroundDao.get(sportsGroundId, requestContext);
+  if (!sportsGround) return null;
+  const venueId = sportsGround.venueId ?? sportsGround.venue?.id;
+  const venue = venueId ? await venueDao.get(venueId, requestContext) : null;
+  return mapVenueContact(venue ?? sportsGround.venue);
+}
 
 async function cancelAbl(req, res) {
   try {
@@ -35,6 +48,7 @@ async function cancelAbl(req, res) {
     }
 
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));
+    const requestContext = { userId, role };
 
     const reservation = await reservationDao.get(dtoIn.id);
     if (!reservation) {
@@ -55,7 +69,7 @@ async function cancelAbl(req, res) {
 
     let rejectionReason;
     if (role === "operator") {
-      const sportsGround = await getOwnedSportsGround(reservation.sportsGroundId, { userId, role });
+      const sportsGround = await getOwnedSportsGround(reservation.sportsGroundId, requestContext);
       if (!sportsGround) {
         return res.status(403).json({
           code: "user/forbidden",
@@ -81,11 +95,13 @@ async function cancelAbl(req, res) {
           params: { role },
         });
       }
-      if (!canAthleteCancel(reservation.date, reservation.startTime)) {
+      if (!canAthleteCancel(reservation.date, reservation.startTime, clock.now())) {
+        const venueContact = await loadVenueContact(reservation.sportsGroundId, requestContext);
         return res.status(409).json({
           code: "reservation/cancel/tooLate",
-          message: "Rezervaci lze zrušit nejpozději 24 hodin před začátkem.",
+          message: TOO_LATE_MESSAGE,
           params: { id: reservation.id, date: reservation.date, startTime: reservation.startTime },
+          venueContact,
         });
       }
       rejectionReason = null;
@@ -105,7 +121,7 @@ async function cancelAbl(req, res) {
       });
     }
 
-    const dtoOut = { reservation: updated };
+    const dtoOut = { reservation: await enrichReservation(updated, requestContext) };
     if (unsupportedKeyList.length > 0) {
       dtoOut.warnings = [
         {

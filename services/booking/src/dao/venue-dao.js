@@ -27,6 +27,10 @@ function mapVenue(row) {
     street: row.street,
     streetNumber: row.streetNumber ?? null,
     city: row.city,
+    phone: row.phone ?? row.phoneNumber ?? null,
+    email: row.email ?? row.emailAddress ?? null,
+    phoneNumber: row.phoneNumber ?? row.phone ?? null,
+    emailAddress: row.emailAddress ?? row.email ?? null,
   };
 }
 
@@ -60,7 +64,7 @@ async function get(id, requestContext = {}) {
     return seeded ?? getFromVenue(id, requestContext);
   }
   const [rows] = await pool.execute(
-    "SELECT id, operatorId, name, street, streetNumber, city FROM venues WHERE id = ?",
+    "SELECT id, operatorId, name, street, streetNumber, city, phone, email FROM venues WHERE id = ?",
     [id],
   );
   return mapVenue(rows[0]);

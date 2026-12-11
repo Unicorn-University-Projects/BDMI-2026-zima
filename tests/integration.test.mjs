@@ -105,13 +105,18 @@ before(async () => {
   startService("venue", ports.venue, {
     GATEWAY_INTERNAL_SECRET: gatewaySecret,
     VENUE_MEMORY_DB: "1",
+    BOOKING_URL: `http://127.0.0.1:${ports.booking}`,
   });
   startService("booking", ports.booking, {
     GATEWAY_INTERNAL_SECRET: gatewaySecret,
     BOOKING_MEMORY_DB: "1",
     VENUE_URL: `http://127.0.0.1:${ports.venue}`,
   });
-  startService("review", ports.review);
+  startService("review", ports.review, {
+    GATEWAY_INTERNAL_SECRET: gatewaySecret,
+    REVIEW_MEMORY_DB: "1",
+    BOOKING_URL: `http://127.0.0.1:${ports.booking}`,
+  });
   startService("audit", ports.audit, { SYSTEM_KEY: systemKey });
 
   for (const name of ["auth", "venue", "booking", "review", "audit"]) {
@@ -601,10 +606,11 @@ test("sports ground starts inactive, stays hidden from athletes until hours and 
   assert.equal(athleteGetAfter.body.sportsGround.status, "active");
 });
 
-test("gateway, venue and booking fail fast without GATEWAY_INTERNAL_SECRET", async () => {
+test("gateway, venue, booking and review fail fast without GATEWAY_INTERNAL_SECRET", async () => {
   for (const [name, directory, extraEnv] of [
     ["venue", resolve(repoRoot, "services/venue"), { VENUE_MEMORY_DB: "1" }],
     ["booking", resolve(repoRoot, "services/booking"), { BOOKING_MEMORY_DB: "1", VENUE_URL: "http://127.0.0.1:9" }],
+    ["review", resolve(repoRoot, "services/review"), { REVIEW_MEMORY_DB: "1" }],
     ["gateway", resolve(repoRoot, "gateway"), {}],
   ]) {
     const port = await availablePort();
@@ -1665,7 +1671,7 @@ test("reservation/reject cancels with reason, frees the slot and validates dtoIn
 test("reservation/cancel supports operator and athlete rules including 24h window", async () => {
   const operatorId = "cancel-owner";
   const athleteId = "cancel-athlete";
-  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+  const { operatorHeaders, sportsGroundId, venueId } = await createActiveGroundForBooking({
     operatorId,
     name: "Cancel Kurt",
     openFrom: "00:00",
@@ -1692,6 +1698,7 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
   assert.equal(operatorCancel.status, 200, JSON.stringify(operatorCancel.body));
   assert.equal(operatorCancel.body.reservation.state, "cancelled");
   assert.equal(operatorCancel.body.reservation.rejectionReason, "zavřeno");
+  assert.ok(operatorCancel.body.reservation.cancelledAt);
   assert.equal((await createReservation("cancel-athlete-rebook", operatorSlot)).status, 201);
 
   const farSlot = { sportsGroundId, date: nextUtcDateForDayOfWeek(5, 48), startTime: "10:00" };
@@ -1711,6 +1718,8 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
   assert.equal(athleteCancel.status, 200, JSON.stringify(athleteCancel.body));
   assert.equal(athleteCancel.body.reservation.state, "cancelled");
   assert.equal(athleteCancel.body.reservation.rejectionReason, null);
+  assert.ok(athleteCancel.body.reservation.cancelledAt);
+  assert.equal(athleteCancel.body.reservation.sportsGroundName, "Cancel Kurt");
   assert.equal((await createReservation("cancel-athlete-far-rebook", farSlot)).status, 201);
 
   const soonSlot = nextPragueSlotHoursAhead(12);
@@ -1726,6 +1735,13 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
   }));
   assert.equal(tooLate.status, 409);
   assert.equal(tooLate.body.code, "reservation/cancel/tooLate");
+  assert.equal(
+    tooLate.body.message,
+    "Rezervaci lze zrušit nejpozději 24 hodin před začátkem slotu.",
+  );
+  assert.equal(tooLate.body.venueContact?.venueId, venueId);
+  assert.equal(tooLate.body.venueContact?.phoneNumber, "+420777000222");
+  assert.ok(tooLate.body.venueContact?.emailAddress);
 
   const foreign = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
     method: "POST",
@@ -1736,6 +1752,85 @@ test("reservation/cancel supports operator and athlete rules including 24h windo
     body: JSON.stringify({ id: soonReservation.body.reservation.id }),
   }));
   assert.equal(foreign.status, 403);
+
+  const listMine = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/listMine"), {
+    headers: { Authorization: `Bearer ${createToken("athlete", athleteId)}` },
+  }));
+  assert.equal(listMine.status, 200, JSON.stringify(listMine.body));
+  assert.ok(listMine.body.itemList.some((item) => item.id === soonReservation.body.reservation.id));
+  assert.ok(listMine.body.itemList.every((item) => item.sportsGroundName && item.venueContact));
+});
+
+test("setOpeningHoursAndPriceList rejects closing/shortening when future active reservations exist", async () => {
+  const operatorId = "hours-conflict-owner";
+  const athleteId = "hours-conflict-athlete";
+  const { operatorHeaders, sportsGroundId } = await createActiveGroundForBooking({
+    operatorId,
+    name: "Hours Conflict Kurt",
+    openFrom: "08:00",
+    openTo: "22:00",
+  });
+
+  const slotDate = nextUtcDateForDayOfWeek(1, 48);
+  const created = await createReservation(athleteId, {
+    sportsGroundId,
+    date: slotDate,
+    startTime: "10:00",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const closeDay = await readJson(await fetch(
+    serviceUrl("gateway", "/venue/sportsGround/setOpeningHoursAndPriceList"),
+    {
+      method: "POST",
+      headers: operatorHeaders,
+      body: JSON.stringify({
+        sportsGroundId,
+        openingHours: weekOpeningHours({ openFrom: "08:00", openTo: "22:00", closedDays: [utcDayOfWeek(slotDate)] }),
+        priceList: { basePrice: 400, hasPeak: false },
+      }),
+    },
+  ));
+  assert.equal(closeDay.status, 409, JSON.stringify(closeDay.body));
+  assert.equal(closeDay.body.code, "sportsGround/setOpeningHoursAndPriceList/hasActiveReservations");
+  assert.equal(closeDay.body.conflictingReservations.length, 1);
+  assert.equal(closeDay.body.conflictingReservations[0].id, created.body.reservation.id);
+
+  const shorten = await readJson(await fetch(
+    serviceUrl("gateway", "/venue/sportsGround/setOpeningHoursAndPriceList"),
+    {
+      method: "POST",
+      headers: operatorHeaders,
+      body: JSON.stringify({
+        sportsGroundId,
+        openingHours: weekOpeningHours({ openFrom: "08:00", openTo: "10:00" }),
+        priceList: { basePrice: 400, hasPeak: false },
+      }),
+    },
+  ));
+  assert.equal(shorten.status, 409, JSON.stringify(shorten.body));
+
+  const cancelled = await readJson(await fetch(serviceUrl("gateway", "/booking/reservation/cancel"), {
+    method: "POST",
+    headers: operatorHeaders,
+    body: JSON.stringify({ id: created.body.reservation.id, rejectionReason: "údržba" }),
+  }));
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+
+  const afterCancel = await readJson(await fetch(
+    serviceUrl("gateway", "/venue/sportsGround/setOpeningHoursAndPriceList"),
+    {
+      method: "POST",
+      headers: operatorHeaders,
+      body: JSON.stringify({
+        sportsGroundId,
+        openingHours: weekOpeningHours({ openFrom: "08:00", openTo: "22:00", closedDays: [utcDayOfWeek(slotDate)] }),
+        priceList: { basePrice: 420, hasPeak: false },
+      }),
+    },
+  ));
+  assert.equal(afterCancel.status, 200, JSON.stringify(afterCancel.body));
+  assert.equal(afterCancel.body.sportsGround.priceList.regularPrice, 420);
 });
 
 test("reservation/create rejects non-existent DST hour in Europe/Prague", async () => {
@@ -1771,4 +1866,82 @@ test("sportsGround/getAvailability works for venue-created grounds in memory mod
   assert.equal(availability.status, 200, JSON.stringify(availability.body));
   assert.equal(availability.body.sportsGround.id, sportsGroundId);
   assert.ok(Array.isArray(availability.body.slotList));
+});
+
+function rateReservation(token, body) {
+  return fetch(serviceUrl("gateway", "/review/rating/create"), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(readJson);
+}
+
+test("rating/create checks author and state of the reservation in booking through the gateway", async () => {
+  const athleteId = "rating-athlete";
+  const athleteToken = createToken("athlete", athleteId);
+  const { sportsGroundId } = await createActiveGroundForBooking({
+    operatorId: "rating-operator",
+    name: "Hodnoceni Kurt",
+  });
+  const created = await createReservation(athleteId, {
+    sportsGroundId,
+    date: nextUtcDateForDayOfWeek(2),
+    startTime: "12:00",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const reservationId = created.body.reservation.id;
+
+  const operator = await rateReservation(createToken("operator", "rating-operator"), { reservationId, stars: 5 });
+  assert.equal(operator.status, 403);
+  assert.equal(operator.body.code, "user/forbidden");
+
+  const notCompleted = await rateReservation(athleteToken, { reservationId, stars: 5, comment: "Super kurt" });
+  assert.equal(notCompleted.status, 409, JSON.stringify(notCompleted.body));
+  assert.deepEqual(notCompleted.body, {
+    code: "rating/create/reservationNotCompleted",
+    message: "Hodnotit lze jen proběhlou rezervaci.",
+    params: { reservationId, state: "created" },
+  });
+
+  const foreign = await rateReservation(createToken("athlete", "rating-foreign-athlete"), {
+    reservationId,
+    stars: 1,
+  });
+  assert.equal(foreign.status, 403);
+  assert.equal(foreign.body.code, "user/forbidden");
+  assert.equal(foreign.body.message, "Hodnotit může jen autor rezervace.");
+
+  const missing = await rateReservation(athleteToken, {
+    reservationId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    stars: 4,
+  });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, "rating/create/reservationNotFound");
+
+  const invalid = await rateReservation(athleteToken, { reservationId, stars: 6 });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.code, "rating/invalidDtoIn");
+  assert.deepEqual(invalid.body.params.invalidFields, ["stars"]);
+
+  const list = await readJson(await fetch(
+    serviceUrl("gateway", `/review/rating/list?sportsGroundId=${sportsGroundId}`),
+    { headers: { Authorization: `Bearer ${athleteToken}` } },
+  ));
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.deepEqual(list.body, {
+    itemList: [],
+    pageInfo: { pageIndex: 0, pageSize: 50, total: 0 },
+    averageRating: null,
+    ratingCount: 0,
+  });
+
+  const unauthenticated = await readJson(await fetch(
+    serviceUrl("gateway", `/review/rating/list?sportsGroundId=${sportsGroundId}`),
+  ));
+  assert.equal(unauthenticated.status, 401);
+
+  const direct = await fetch(serviceUrl("review", `/rating/list?sportsGroundId=${sportsGroundId}`), {
+    headers: { "X-User-Id": athleteId, "X-User-Role": "athlete" },
+  });
+  assert.equal(direct.status, 403);
 });

@@ -2,6 +2,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
 import { getOwnedSportsGround } from "../../utils/ownership.js";
+import { enrichReservation } from "../../utils/reservation-details.js";
 import { forbidden, invalidDtoIn, trimDtoIn, unauthenticated } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -37,6 +38,7 @@ async function getAbl(req, res) {
     }
 
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));
+    const requestContext = { userId, role };
 
     const reservation = await reservationDao.get(dtoIn.id);
     if (!reservation) {
@@ -56,7 +58,7 @@ async function getAbl(req, res) {
         });
       }
     } else {
-      const sportsGround = await getOwnedSportsGround(reservation.sportsGroundId, { userId, role });
+      const sportsGround = await getOwnedSportsGround(reservation.sportsGroundId, requestContext);
       if (!sportsGround) {
         return res.status(403).json({
           code: "user/forbidden",
@@ -66,7 +68,7 @@ async function getAbl(req, res) {
       }
     }
 
-    const dtoOut = { reservation };
+    const dtoOut = { reservation: await enrichReservation(reservation, requestContext) };
     if (unsupportedKeyList.length > 0) {
       dtoOut.warnings = [
         {

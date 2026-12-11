@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS reservations (
   state ENUM('created', 'confirmed', 'cancelled', 'completed') NOT NULL DEFAULT 'created',
   note VARCHAR(200) NULL,
   rejectionReason VARCHAR(200) NULL,
+  cancelledAt DATETIME NULL,
   createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updatedAt DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   activeSlot TINYINT GENERATED ALWAYS AS (IF(state IN ('created', 'confirmed'), 1, NULL)) STORED,

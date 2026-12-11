@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Veřejné API aplikace. Všechny požadavky jdou přes gateway, která ověří token
-    a podle `permissions.js` pustí požadavek do služby (auth, venue, booking).
+    a podle `permissions.js` pustí požadavek do služby (auth, venue, booking, review).
 
     **Přihlášení v Swaggeru:** zavolejte `/auth/user/signIn`, zkopírujte `token`
     z odpovědi a vložte ho přes tlačítko **Authorize**.
@@ -29,6 +29,8 @@ tags:
     description: Areály a sportoviště provozovatele
   - name: booking
     description: Vyhledávání volných termínů a rezervace
+  - name: review
+    description: Hodnocení sportovišť po proběhlé rezervaci
 
 paths:
   # ---------- auth ----------
@@ -428,6 +430,8 @@ paths:
         Přijímá i `PUT`. Otevírací doba musí obsahovat všech 7 dní (1 = pondělí),
         aspoň jeden otevřený. Časy jsou celé hodiny (`HH:00`, konec až `24:00`).
         Ceny 1–99 999 Kč, nejvýš 2 desetinná místa. Špička musí ležet v otevírací době.
+        Změnu nejde uložit, pokud by budoucí aktivní rezervace (stav `created` nebo `confirmed`)
+        ležela mimo novou otevírací dobu. Služba pak vrátí 409 a seznam těchto rezervací.
       x-profiles: [Operator]
       requestBody:
         required: true
@@ -450,6 +454,28 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`sportsGround/setOpeningHoursAndPriceList/hasActiveReservations` – zkrácení otevírací doby nebo zavření dne koliduje s aktivními rezervacemi. Nejdřív je potřeba je zrušit."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    properties:
+                      params:
+                        type: object
+                        properties:
+                          sportsGroundId: { type: string, format: uuid }
+                      conflictingReservations:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            date: { type: string, format: date }
+                            startTime: { type: string, example: "10:00" }
+                            state: { type: string, enum: [created, confirmed] }
 
   # ---------- booking ----------
   /booking/sportsGround/search:
@@ -600,6 +626,43 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /booking/reservation/listMine:
+    get:
+      tags: [booking]
+      summary: Seznam rezervací přihlášeného sportovce (US-04, US-05)
+      description: |
+        Vrací rezervace přihlášeného sportovce včetně názvu sportoviště, areálu a kontaktu areálu.
+        Přijímá i `POST`.
+      x-profiles: [Athlete]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemList:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/Reservation"
+                        - type: object
+                          properties:
+                            sportsGroundName: { type: [string, "null"] }
+                            venueName: { type: [string, "null"] }
+                            venueAddress: { type: [string, "null"] }
+                            venueContact:
+                              type: [object, "null"]
+                              properties:
+                                venueId: { type: string, format: uuid }
+                                name: { type: string }
+                                phoneNumber: { type: [string, "null"] }
+                                emailAddress: { type: [string, "null"] }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /booking/reservation/listByVenue:
     get:
       tags: [booking]
@@ -711,6 +774,85 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: "`reservation/cancel/invalidState`, `reservation/cancel/tooLate` (sportovec méně než 24 h před začátkem)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /review/rating/create:
+    post:
+      tags: [review]
+      summary: Hodnocení proběhlé rezervace (BUC-10)
+      description: |
+        Hodnotit může jen autor rezervace, jen rezervaci ve stavu `completed` a každou jen jednou.
+        Autora a stav rezervace ověří review service v booking service. Prázdný komentář se uloží
+        jako `null`. Odpověď obsahuje i nový průměr a počet hodnocení sportoviště.
+      x-profiles: [Athlete]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservationId, stars]
+              properties:
+                reservationId: { type: string, format: uuid }
+                stars: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "201":
+          description: Vytvořeno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rating: { $ref: "#/components/schemas/Rating" }
+                  averageRating: { type: number, example: 4.5 }
+                  ratingCount: { type: integer }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "400": { $ref: "#/components/responses/RatingInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "`rating/create/reservationNotFound`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`rating/create/reservationNotCompleted` (rezervace ještě neproběhla nebo je zrušená), `rating/create/alreadyRated`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "`rating/create/bookingUnavailable` – rezervaci se nepodařilo ověřit v booking service", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /review/rating/list:
+    get:
+      tags: [review]
+      summary: Hodnocení sportoviště s průměrem nebo hodnocení vybraných rezervací (BUC-10)
+      description: |
+        Zadejte právě jedno z `sportsGroundId` a `reservationIdList`.
+        - **`sportsGroundId`** – hodnocení sportoviště od nejnovějšího po stránkách, s průměrem
+          zaokrouhleným na jedno desetinné místo a počtem hodnocení. Bez hodnocení je `averageRating` `null`.
+        - **`reservationIdList`** – hodnocení zadaných rezervací (např. které rezervace v historii
+          už jsou ohodnocené). V query stringu id oddělená čárkou nebo opakovaný parametr.
+
+        Přijímá i `POST` se stejnými poli v těle.
+      x-profiles: [Authenticated]
+      parameters:
+        - { in: query, name: sportsGroundId, schema: { type: string, format: uuid } }
+        - { in: query, name: reservationIdList, style: form, explode: false, schema: { type: array, minItems: 1, maxItems: 1000, items: { type: string, format: uuid } } }
+        - { in: query, name: pageIndex, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 1000, default: 50 } }
+      responses:
+        "200":
+          description: OK (`pageInfo`, `averageRating` a `ratingCount` jen při dotazu podle `sportsGroundId`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemList: { type: array, items: { $ref: "#/components/schemas/Rating" } }
+                  pageInfo:
+                    type: object
+                    properties:
+                      pageIndex: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                  averageRating: { type: [number, "null"], example: 4.3 }
+                  ratingCount: { type: integer }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "400": { $ref: "#/components/responses/RatingInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
 components:
   securitySchemes:
@@ -864,8 +1006,19 @@ components:
         state: { $ref: "#/components/schemas/ReservationState" }
         note: { type: [string, "null"] }
         rejectionReason: { type: [string, "null"], description: Důvod zamítnutí nebo zrušení provozovatelem. }
+        cancelledAt: { type: [string, "null"], format: date-time, description: Čas zrušení nebo zamítnutí (US-05). }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: [string, "null"], format: date-time }
+    Rating:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        reservationId: { type: string, format: uuid }
+        athleteId: { type: string, format: uuid }
+        sportsGroundId: { type: string, format: uuid }
+        stars: { type: integer, minimum: 1, maximum: 5 }
+        date: { type: string, format: date, description: Den hodnocení (Europe/Prague). }
+        comment: { type: [string, "null"] }
 
   responses:
     TokenAndUser:
@@ -932,6 +1085,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     SportsGroundInvalidDtoIn:
       description: "`sportsGround/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RatingInvalidDtoIn:
+      description: "`rating/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

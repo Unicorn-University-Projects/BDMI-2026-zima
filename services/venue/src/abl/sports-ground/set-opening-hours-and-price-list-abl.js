@@ -1,5 +1,7 @@
+import reservationDao from "../../dao/reservation-dao.js";
 import sportsGroundDao from "../../dao/sports-ground-dao.js";
 import venueDao from "../../dao/venue-dao.js";
+import { findConflictingReservations } from "../../utils/reservation-conflict.js";
 import { sportsGroundInvalidDtoIn, trimDtoIn } from "../../utils/validation.js";
 import { validateOpeningHoursAndPriceList } from "../../utils/opening-hours.js";
 
@@ -82,6 +84,25 @@ async function setOpeningHoursAndPriceListAbl(req, res) {
     const validated = validateOpeningHoursAndPriceList(dtoIn);
     if (validated.code) {
       return res.status(400).json(validated);
+    }
+
+    const activeReservations = await reservationDao.listActiveBySportsGround(sportsGround.id, {
+      venueId: sportsGround.venueId,
+      userId,
+      role,
+    });
+    const conflictingReservations = findConflictingReservations(
+      activeReservations,
+      validated.openingHours,
+    );
+    if (conflictingReservations.length > 0) {
+      return res.status(409).json({
+        code: "sportsGround/setOpeningHoursAndPriceList/hasActiveReservations",
+        message:
+          "Otevírací dobu nelze zkrátit ani den zavřít, protože na dotčené termíny existují aktivní rezervace. Nejprve je zrušte.",
+        params: { sportsGroundId: sportsGround.id },
+        conflictingReservations,
+      });
     }
 
     const updated = await sportsGroundDao.setOpeningHoursAndPriceList(sportsGround.id, {

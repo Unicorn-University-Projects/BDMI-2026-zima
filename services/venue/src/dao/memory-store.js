@@ -11,6 +11,7 @@ const state = {
   sportsGrounds: new Map(),
   openingHours: new Map(),
   priceLists: new Map(),
+  reservations: new Map(),
 };
 
 function reset() {
@@ -18,6 +19,7 @@ function reset() {
   state.sportsGrounds.clear();
   state.openingHours.clear();
   state.priceLists.clear();
+  state.reservations.clear();
 }
 
 export default {
