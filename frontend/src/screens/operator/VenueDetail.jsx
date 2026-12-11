@@ -59,7 +59,7 @@ export default function VenueDetail() {
       return;
     }
 
-    // Seznam sportovišť až po kontrole, cizí areál by vrátil 403.
+    // Seznam sportovišť až po kontrole – u cizího areálu ho není proč načítat.
     const grounds = await listSportsGrounds(id);
     setVenue(item);
     setSportsGrounds(grounds);
