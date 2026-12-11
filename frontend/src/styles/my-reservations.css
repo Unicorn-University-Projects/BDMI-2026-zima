@@ -163,3 +163,22 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Vlastní hodnocení na kartě proběhlé rezervace ---------- */
+
+.my-reservations-rating {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-6);
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-text-secondary);
+}
+
+.my-reservations-rating-stars {
+  display: inline-flex;
+  gap: var(--spacing-2);
+  color: var(--color-status-warning);
+}

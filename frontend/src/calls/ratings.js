@@ -49,6 +49,24 @@ export async function listRatingsBySportsGround(sportsGroundId, signal) {
   };
 }
 
+// Které z rezervací už mají hodnocení – vrací mapu reservationId → hodnocení.
+// Seznam rezervací se podle ní rozhoduje, jestli nabídne „Ohodnotit“.
+//
+// Chyba se nevyhazuje: hodnocení je jen doplněk, kvůli nedostupné review
+// službě nemá spadnout celý přehled rezervací.
+export async function mapRatingsByReservation(reservationIdList, signal) {
+  if (!reservationIdList?.length) return new Map();
+
+  try {
+    const query = new URLSearchParams({ reservationIdList: reservationIdList.join(',') });
+    const data = await apiFetch(`/review/rating/list?${query}`, { signal });
+    return new Map((data.itemList ?? []).map(item => [item.reservationId, mapRating(item)]));
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    return new Map();
+  }
+}
+
 // { 5: 13, 4: 5, 3: 1, 2: 0, 1: 0 }
 export function ratingDistribution(itemList) {
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };

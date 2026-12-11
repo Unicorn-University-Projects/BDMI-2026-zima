@@ -6,7 +6,7 @@ import BackLink from '../../components/common/BackLink';
 import Icon from '../../components/Icons';
 import RatingInput from '../../components/rating/RatingInput';
 import RatingDone from '../../components/rating/RatingDone';
-import { COMMENT_MAX_LENGTH, createRating } from '../../calls/ratings';
+import { COMMENT_MAX_LENGTH, createRating, mapRatingsByReservation } from '../../calls/ratings';
 import { listMyReservations } from '../../calls/reservations';
 import CurrentUserProvider from '../../providers/CurrentUserProvider';
 import { formatTimeRange } from '../../utils/reservation';
@@ -37,6 +37,10 @@ function RateReservationContent() {
   const { reservationId } = useParams();
 
   const [reservation, setReservation] = useState(null);
+  // Na formulář se dá přijít i odkazem, proto se hned při načtení ptáme,
+  // jestli hodnocení už neexistuje. Backend druhé odeslání odmítne tak jako
+  // tak, ale uživatel to nemá zjistit až po vyplnění.
+  const [alreadyRated, setAlreadyRated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -52,9 +56,13 @@ function RateReservationContent() {
   useEffect(() => {
     const controller = new AbortController();
 
-    listMyReservations(controller.signal)
-      .then(itemList => {
+    Promise.all([
+      listMyReservations(controller.signal),
+      mapRatingsByReservation([reservationId], controller.signal)
+    ])
+      .then(([itemList, found]) => {
         setReservation(itemList.find(item => item.id === reservationId) ?? null);
+        setAlreadyRated(found.has(reservationId));
         setLoadError('');
       })
       .catch(e => {
@@ -116,6 +124,18 @@ function RateReservationContent() {
     return (
       <div className="search-message">
         <p>Tuhle rezervaci se nepodařilo najít.</p>
+        <BackLink to={HISTORY_PATH} className="ps-btn ps-btn-outline">
+          Zpět do historie
+        </BackLink>
+      </div>
+    );
+  }
+
+  if (alreadyRated) {
+    return (
+      <div className="search-message">
+        <Icon name="star" size={28} />
+        <p>Tuhle rezervaci už jsi ohodnotil. Hodnocení jde poslat jen jednou.</p>
         <BackLink to={HISTORY_PATH} className="ps-btn ps-btn-outline">
           Zpět do historie
         </BackLink>
