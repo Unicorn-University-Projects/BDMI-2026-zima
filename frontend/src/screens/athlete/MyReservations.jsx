@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { clearToken } from '../../calls/api';
 import { listMyReservations } from '../../calls/reservations';
+import { mapRatingsByReservation } from '../../calls/ratings';
 import AthleteTopBar from '../../components/athlete/AthleteTopBar';
 import Icon from '../../components/Icons';
 import CurrentUserProvider from '../../providers/CurrentUserProvider';
@@ -56,7 +57,22 @@ function ReservationFacts({ reservation, fullDate = false }) {
   );
 }
 
-function ReservationCard({ reservation, onShow }) {
+// Vlastní hodnocení na kartě proběhlé rezervace. Zároveň je to značka,
+// že hodnotit už nejde – tlačítko se pak nenabízí.
+function OwnRating({ rating }) {
+  return (
+    <p className="my-reservations-rating">
+      <span className="my-reservations-rating-stars" aria-label={`Tvoje hodnocení: ${rating.stars} z 5`}>
+        {[1, 2, 3, 4, 5].map(star => (
+          <Icon key={star} name="star" size={14} fill={rating.stars >= star ? 'currentColor' : 'none'} />
+        ))}
+      </span>
+      Tvoje hodnocení
+    </p>
+  );
+}
+
+function ReservationCard({ reservation, onShow, rating }) {
   const { sportsGroundName, state } = reservation;
   const place = reservationPlace(reservation);
 
@@ -70,8 +86,17 @@ function ReservationCard({ reservation, onShow }) {
       </div>
       {place && <p>{place}</p>}
       <ReservationFacts reservation={reservation} />
+      {/* Hodnotit jde jen proběhlá rezervace, a každá nejvýš jednou.
+          Jakmile hodnocení existuje, karta ho ukáže místo tlačítka. */}
+      {rating && <OwnRating rating={rating} />}
+
       <div className="my-reservations-actions">
         <button type="button" className="ps-btn ps-btn-outline" onClick={onShow}>Zobrazit</button>
+        {state === 'completed' && !rating && (
+          <Link className="ps-btn ps-btn-primary" to={`/moje-rezervace/${reservation.id}/hodnoceni`}>
+            Ohodnotit
+          </Link>
+        )}
       </div>
     </li>
   );
@@ -119,12 +144,23 @@ export default function MyReservations() {
   const [reservations, setReservations] = useState(null);
   const [error, setError] = useState('');
   const [selection, setSelection] = useState(null);
+  // reservationId → hodnocení. Prázdná mapa znamená „zatím nevíme“
+  // i „nic ohodnoceného“ – karta v obou případech nabídne hodnocení
+  // a případné druhé odeslání odmítne backend.
+  const [ratings, setRatings] = useState(new Map());
 
   useEffect(() => {
     const controller = new AbortController();
     listMyReservations(controller.signal)
       .then(items => {
-        if (!controller.signal.aborted) setReservations(items);
+        if (controller.signal.aborted) return;
+        setReservations(items);
+
+        // Hodnocení dává smysl hledat jen u proběhlých rezervací.
+        const done = items.filter(item => item.state === 'completed').map(item => item.id);
+        return mapRatingsByReservation(done, controller.signal).then(found => {
+          if (!controller.signal.aborted) setRatings(found);
+        });
       })
       .catch(error => {
         if (controller.signal.aborted) return;
@@ -191,6 +227,7 @@ export default function MyReservations() {
                 <ReservationCard
                   key={reservation.id}
                   reservation={reservation}
+                  rating={ratings.get(reservation.id)}
                   onShow={() => setSelection(reservation)}
                 />
               ))}

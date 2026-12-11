@@ -7,15 +7,19 @@ import { cityLocative, formatLongDateAccusative, formatShortDate } from '../../u
 // ŽÁDNÉ VOLNÉ SPORTOVIŠTĚ (1.2-A1)
 // ==========================================
 //
-// Kromě sdělení nabízí i cestu dál: nejbližší volný den a širší okolí.
-// Obojí jen přepíše kritéria v URL.
+// Kromě sdělení nabízí i cestu dál: nejbližší volný den, který spočítal
+// backend. Stačí přepsat kritéria v URL.
+//
+// TODO: návrh má i „Hledat v širším okolí“, ale sportsGround/search bere
+// město jako povinné a hledá podle jeho začátku, takže hledání bez
+// lokality nebo v okolí zatím nejde. Až to API umožní, vrátit tlačítko
+// i akci, která vyhledá okolí, zpátky.
 
 export default function NoFreeSportsGround({
   datum,
   lokalita,
   nextFreeDate,
-  onPickDate,
-  onWiderArea
+  onPickDate
 }) {
   // Bez známého 6. pádu raději větu bez názvu města než „v Praha“.
   const mesto = cityLocative(lokalita);
@@ -31,7 +35,7 @@ export default function NoFreeSportsGround({
 
       <p>
         Pro zadaná kritéria teď není volné žádné sportoviště.
-        Zkus jiný den nebo širší okolí.
+        Zkus jiný den nebo jinou lokalitu.
       </p>
 
       <div className="search-empty-actions">
@@ -43,17 +47,6 @@ export default function NoFreeSportsGround({
           >
             <Icon name="calendar" size={18} />
             Nejbližší volno: {formatShortDate(nextFreeDate)}
-          </button>
-        )}
-
-        {lokalita && (
-          <button
-            type="button"
-            className="search-btn-outline"
-            onClick={onWiderArea}
-          >
-            <Icon name="pin" size={18} />
-            {mesto ? `Hledat v ${mesto} a okolí` : 'Hledat v širším okolí'}
           </button>
         )}
       </div>

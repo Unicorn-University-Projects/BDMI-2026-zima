@@ -186,6 +186,18 @@
   border-color: var(--color-action-primary);
 }
 
+.search-input.invalid {
+  border-color: var(--color-status-danger);
+}
+
+/* Hláška u konkrétního pole, ne u celého formuláře – ať je vidět,
+   co přesně doplnit. */
+.search-field-error {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-status-danger);
+}
+
 .search-input input,
 .search-input select {
   flex: 1;

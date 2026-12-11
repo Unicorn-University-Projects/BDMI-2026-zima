@@ -7,7 +7,42 @@ import '../../styles/opening-hours-pricing.css';
 const DAY_NAMES = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
 const SHORT = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
 const defaults = () => DAY_NAMES.map((_, i) => ({ dayOfWeek: i + 1, enabled: i !== 6, from: '08:00', to: '22:00' }));
-const minutes = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s || '') ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3)) : NaN;
+
+// Sloty začínají v celou, takže čas je výběr hodiny, ne input type="time".
+// Ten pustí i 08:30 a hodnotu 24:00 vůbec neunese (jeho maximum je 23:59).
+// Konec dne proto nabízí 24:00 jako půlnoc, začátek jen 00:00–23:00 –
+// stejný rozsah, jaký bere backend.
+const HOURS = Array.from({ length: 25 }, (unused, hour) => `${String(hour).padStart(2, '0')}:00`);
+const START_HOURS = HOURS.slice(0, 24);
+const END_HOURS = HOURS.slice(1);
+
+const minutes = (s) => /^([01]\d|2[0-3]|24):00$/.test(s || '') ? Number(s.slice(0, 2)) * 60 : NaN;
+const isHour = (s) => Number.isFinite(minutes(s));
+
+function HourSelect({ label, options, value, onChange, invalid }) {
+  return <select aria-label={label} className={invalid ? 'ohp-invalid' : ''} value={value} onChange={e => onChange(e.target.value)}>
+    {/* Uložená hodnota mimo celé hodiny by ve výběru zmizela, proto se nabídne taky. */}
+    {!options.includes(value) && value && <option value={value}>{value}</option>}
+    {options.map(hour => <option key={hour} value={hour}>{hour}</option>)}
+  </select>;
+}
+
+// Backend posílá kód chyby a dotčený den, formulář ji ukáže u konkrétního
+// řádku, ať uživatel nehledá, co přesně opravit.
+function serverFieldErrors(err) {
+  const dayOfWeek = Number(err.params?.dayOfWeek);
+  const dayKey = dayOfWeek >= 1 && dayOfWeek <= 7 ? `day${dayOfWeek - 1}` : null;
+  const invalidFields = err.params?.invalidFields ?? [];
+
+  if (err.code === 'sportsGround/invalidOpeningHours' && dayKey) return { [dayKey]: err.message };
+  if (err.code === 'sportsGround/invalidPeakTime') return { peakTime: err.message };
+  if (err.code === 'sportsGround/peakOutsideOpeningHours') return { peakTime: err.message };
+  if (err.code === 'sportsGround/invalidDtoIn') {
+    if (invalidFields.includes('openingHours')) return { days: 'Zadej celé hodiny, např. 08:00.' };
+    if (invalidFields.includes('peakFrom') || invalidFields.includes('peakTo')) return { peakTime: 'Zadej celé hodiny, např. 17:00.' };
+  }
+  return null;
+}
 
 export default function OpeningHoursPricing() {
   const { id, sportsGroundId } = useParams();
@@ -59,14 +94,18 @@ export default function OpeningHoursPricing() {
     const next = {};
     if (!days.some(d => d.enabled)) next.days = 'Otevřete alespoň jeden den.';
     days.forEach((d, i) => {
-      if (d.enabled && !(minutes(d.from) < minutes(d.to))) next[`day${i}`] = 'Konec musí být později než začátek.';
+      if (!d.enabled) return;
+      // Nejdřív celá hodina, jinak by se neplatný čas hlásil jako špatné pořadí.
+      if (!isHour(d.from) || !isHour(d.to)) next[`day${i}`] = 'Zadej celou hodinu, např. 08:00.';
+      else if (!(minutes(d.from) < minutes(d.to))) next[`day${i}`] = 'Konec musí být později než začátek.';
     });
     if (!Number.isFinite(Number(regularPrice)) || Number(regularPrice) <= 0 || regularPrice.trim() === '') next.regularPrice = 'Zadej cenu větší než 0 Kč.';
     if (hasPeak) {
       if (!Number.isFinite(Number(peakPrice)) || Number(peakPrice) <= 0 || peakPrice.trim() === '') next.peakPrice = 'Zadej cenu větší než 0 Kč.';
       if (!peakDays.length) next.peakDays = 'Vyber alespoň jeden den špičky.';
-      if (!(minutes(peakFrom) < minutes(peakTo))) next.peakTime = 'Konec špičky musí být později než začátek.';
-      if (peakDays.some(day => {
+      if (!isHour(peakFrom) || !isHour(peakTo)) next.peakTime = 'Zadej celou hodinu, např. 17:00.';
+      else if (!(minutes(peakFrom) < minutes(peakTo))) next.peakTime = 'Konec špičky musí být později než začátek.';
+      else if (peakDays.some(day => {
         const d = days[day - 1];
         return !d.enabled || minutes(peakFrom) < minutes(d.from) || minutes(peakTo) > minutes(d.to);
       })) next.peakTime = 'Musí být v rámci otevírací doby vybraných dnů.';
@@ -89,7 +128,11 @@ export default function OpeningHoursPricing() {
         }
       });
       navigate(detailUrl, { replace: true, state: { pricingSaved: true } });
-    } catch (e) { setServerError(e.message || 'Nastavení se nepodařilo uložit.'); }
+    } catch (e) {
+      const fieldErrors = serverFieldErrors(e);
+      if (fieldErrors) setErrors(fieldErrors);
+      else setServerError(e.message || 'Nastavení se nepodařilo uložit.');
+    }
     finally { setSaving(false); }
   }
 
@@ -105,7 +148,7 @@ export default function OpeningHoursPricing() {
           <h2>Otevírací doba</h2><p className="ohp-hint">Konec musí být později než začátek.</p>
           <div className="ohp-day-list">{days.map((day, i) => <div className="ohp-day-row" key={day.dayOfWeek}>
             <label className="ohp-day-label"><input type="checkbox" checked={day.enabled} onChange={e => changeDay(i, { enabled: e.target.checked })}/><span className="ohp-switch"/><strong>{DAY_NAMES[i]}</strong></label>
-            {day.enabled ? <div className="ohp-day-times"><input aria-label={`${DAY_NAMES[i]} od`} className={errors[`day${i}`] ? 'ohp-invalid' : ''} type="time" value={day.from} onChange={e => changeDay(i, { from: e.target.value })}/><span>–</span><input aria-label={`${DAY_NAMES[i]} do`} className={errors[`day${i}`] ? 'ohp-invalid' : ''} type="time" value={day.to} onChange={e => changeDay(i, { to: e.target.value })}/></div> : <span className="ohp-closed">Zavřeno</span>}
+            {day.enabled ? <div className="ohp-day-times"><HourSelect label={`${DAY_NAMES[i]} od`} options={START_HOURS} value={day.from} invalid={!!errors[`day${i}`]} onChange={from => changeDay(i, { from })}/><span>–</span><HourSelect label={`${DAY_NAMES[i]} do`} options={END_HOURS} value={day.to} invalid={!!errors[`day${i}`]} onChange={to => changeDay(i, { to })}/></div> : <span className="ohp-closed">Zavřeno</span>}
             {errors[`day${i}`] && <small className="ohp-field-error">{errors[`day${i}`]}</small>}
           </div>)}</div>
           {errors.days && <small className="ohp-field-error">{errors.days}</small>}
@@ -125,7 +168,7 @@ export default function OpeningHoursPricing() {
             <span className="ohp-field-label">Dny špičky *</span>
             <div className="ohp-peak-days">{SHORT.map((short, i) => <button type="button" key={short} className={peakDays.includes(i + 1) ? 'selected' : ''} aria-pressed={peakDays.includes(i + 1)} onClick={() => togglePeakDay(i + 1)}>{short}</button>)}</div>
             {errors.peakDays && <small className="ohp-field-error">{errors.peakDays}</small>}
-            <div className="ohp-peak-times"><label>Špička od *<input className={errors.peakTime ? 'ohp-invalid' : ''} type="time" value={peakFrom} onChange={e => setPeakFrom(e.target.value)}/></label><label>Špička do *<input className={errors.peakTime ? 'ohp-invalid' : ''} type="time" value={peakTo} onChange={e => setPeakTo(e.target.value)}/></label></div>
+            <div className="ohp-peak-times"><label>Špička od *<HourSelect label="Špička od" options={START_HOURS} value={peakFrom} invalid={!!errors.peakTime} onChange={setPeakFrom}/></label><label>Špička do *<HourSelect label="Špička do" options={END_HOURS} value={peakTo} invalid={!!errors.peakTime} onChange={setPeakTo}/></label></div>
             {errors.peakTime && <small className="ohp-field-error">{errors.peakTime}</small>}
             <p className="ohp-hint">Špička musí být v rámci otevírací doby.</p>
           </div>}

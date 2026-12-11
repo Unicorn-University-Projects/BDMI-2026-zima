@@ -119,17 +119,35 @@ export function summarizePeak(priceList) {
   return `${labels} ${time} · ${formatPrice(priceList.peakPrice)}`;
 }
 
-// Den, na který se ukazuje náhled: dnešek, a pokud je zavřeno, nejbližší
-// otevřený den.
+function isSameDay(a, b) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+const openToHour = day => Number(day.openTo.split(':')[0]);
+
+// Hodina, kterou náhled začíná. Slot, který už začal, se rezervovat nedá
+// (AP-02.4), takže dnes se začíná až následující celou hodinou – stejně
+// jako to počítá booking služba.
+function firstSlotHour(day, date, now) {
+  const from = Number(day.openFrom.split(':')[0]);
+  return isSameDay(date, now) ? Math.max(from, now.getHours() + 1) : from;
+}
+
+// Den, na který se ukazuje náhled: dnešek, a pokud je zavřeno nebo už
+// všechny hodiny uběhly, nejbližší další otevřený den.
 export function findPreviewDate(openingHours, today = new Date()) {
   const days = normalizeDays(openingHours);
 
   for (let offset = 0; offset < 7; offset += 1) {
     const date = new Date(today);
     date.setDate(today.getDate() + offset);
-    const dayOfWeek = MONDAY_BASED(date.getDay());
+    const day = days[MONDAY_BASED(date.getDay()) - 1];
 
-    if (!days[dayOfWeek - 1].isClosed) {
+    if (!day.isClosed && firstSlotHour(day, date, today) < openToHour(day)) {
       return date;
     }
   }
@@ -147,8 +165,9 @@ export function formatPreviewDate(date) {
 }
 
 // Hodinové sloty podle otevírací doby daného dne. Cena ve špičce platí pro
-// sloty, které ve špičce začínají.
-export function buildSlots(openingHours, priceList, date) {
+// sloty, které ve špičce začínají. Pro dnešek se hodiny, které už začaly,
+// vynechají – náhled má ukázat to, co uvidí sportovec.
+export function buildSlots(openingHours, priceList, date, now = new Date()) {
   if (!date || !priceList) {
     return [];
   }
@@ -160,8 +179,8 @@ export function buildSlots(openingHours, priceList, date) {
     return [];
   }
 
-  const from = Number(day.openFrom.split(':')[0]);
-  const to = Number(day.openTo.split(':')[0]);
+  const from = firstSlotHour(day, date, now);
+  const to = openToHour(day);
 
   const peakActive = Boolean(priceList.hasPeak) && (priceList.peakDays ?? []).includes(dayOfWeek);
   const peakFrom = peakActive ? Number(priceList.peakFrom.split(':')[0]) : null;

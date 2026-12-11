@@ -50,6 +50,12 @@
   --color-status-danger-hover: #a41f31;
   --color-status-danger-subtle: #fef4f4;
 
+  /* Přízvuk – odznak „Nové“ u právě odeslaného hodnocení.
+     Hodnoty se kryjí s volným slotem níž, ale význam je jiný: kdyby se
+     barvy slotů měnily, odznak hodnocení s nimi jít nemá. */
+  --color-accent-subtle: #e2fef9;
+  --color-accent-on-subtle: #01504b;
+
   /* Hodinové sloty */
   --color-slot-available-bg: #e2fef9;
   --color-slot-available-border: #0b9c90;
@@ -1112,9 +1118,11 @@ textarea::placeholder {
     overflow: hidden;
   }
 
+  /* Logo se do zúženého menu nevešlo a zbyl z něj výřez „LAY S…“.
+     Celé a menší je čitelnější než oříznuté (NP-10). */
   .sidebar .playspot-logo {
-    width: 138px;
-    max-width: none;
+    width: 100%;
+    max-width: 100%;
   }
 
   .brand-text,
@@ -1522,6 +1530,19 @@ textarea::placeholder {
     align-items: flex-start;
     flex-direction: column;
     gap: 9px;
+  }
+
+  /* Upravit a Odstranit se na úzký displej vedle sebe nevešly a stránka
+     přetékala do strany (NP-10). Zalomí se až když je potřeba. */
+  .venue-detail-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .venue-detail-edit,
+  .venue-detail-delete {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .venue-sports-header {
@@ -2838,7 +2859,15 @@ textarea::placeholder {
     gap: var(--spacing-8);
   }
 
-  .sports-ground-header .sports-ground-btn-outline {
+  /* Obě tlačítka pod sebe. Dvojice Upravit / Odstranit se do šířky
+     nevešla a stránka přetékala do strany (NP-10). */
+  .sports-ground-header-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sports-ground-header .sports-ground-btn-outline,
+  .sports-ground-header .sports-ground-btn-danger {
     width: 100%;
   }
 
