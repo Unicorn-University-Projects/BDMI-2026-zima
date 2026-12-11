@@ -4,6 +4,9 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AthleteTopBar from '../../components/athlete/AthleteTopBar';
 import BackLink from '../../components/common/BackLink';
 import Icon from '../../components/Icons';
+import RatingBadge from '../../components/rating/RatingBadge';
+import SportsGroundReviews from '../../components/rating/SportsGroundReviews';
+import useSportsGroundRatings from '../../components/rating/useSportsGroundRatings';
 
 import CurrentUserProvider from '../../providers/CurrentUserProvider';
 
@@ -11,6 +14,7 @@ import { getAvailability } from '../../calls/availability';
 import { clearToken } from '../../calls/api';
 import { getSportsGround, getVenue } from '../../calls/venues';
 
+import { ratingCountLabel } from '../../utils/rating';
 import { SEARCH_PATH } from '../../utils/searchParams';
 import {
   addDays,
@@ -25,6 +29,8 @@ import {
 
 import '../../styles/search.css';
 import '../../styles/athlete-detail.css';
+// Karta hodnocení a štítek s průměrem jsou sdílené s obrazovkami US-07.
+import '../../styles/rating.css';
 
 // ==========================================
 // DETAIL SPORTOVIŠTĚ PRO SPORTOVCE (BUC-02, obrazovka 1.3)
@@ -38,7 +44,9 @@ import '../../styles/athlete-detail.css';
 // Parametr datum je nepovinný – karta ve výsledcích hledání ho přidává, aby se
 // detail otevřel na dni, který sportovec hledal.
 //
-// Hodnocení sportovců (součást návrhu 1.3) patří do US-10, zatím se nezobrazují.
+// Hodnocení sportovců (součást návrhu 1.3) si načítá useSportsGroundRatings
+// a vykresluje SportsGroundReviews – jedno volání plní štítek u názvu
+// i ukázky pod fotkou. Chybu nehlásí, detail kvůli nim nespadne.
 
 const DNU_V_KALENDARI = 5;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -99,6 +107,9 @@ function AthleteSportsGroundDetailContent() {
   const [venue, setVenue] = useState(null);
   const [groundError, setGroundError] = useState('');
   const [groundLoading, setGroundLoading] = useState(true);
+
+  // Hodnocení – jedno načtení pro štítek u názvu i ukázky pod fotkou
+  const ratings = useSportsGroundRatings(sportsGroundId);
 
   // Kalendář a sloty
   const [date, setDate] = useState(firstDate);
@@ -235,13 +246,21 @@ function AthleteSportsGroundDetailContent() {
               </p>
             )}
 
-            {tags.length > 0 && (
+            {(tags.length > 0 || ratings) && (
               <div className="sgd-tags">
                 {tags.map((tag) => (
                   <span key={tag} className="sgd-tag">
                     {tag}
                   </span>
                 ))}
+
+                {ratings && (
+                  <RatingBadge
+                    average={ratings.averageRating}
+                    count={ratings.ratingCount}
+                    countLabel={`· ${ratingCountLabel(ratings.ratingCount)}`}
+                  />
+                )}
               </div>
             )}
 
@@ -262,6 +281,8 @@ function AthleteSportsGroundDetailContent() {
                     </div>
                   </div>
                 )}
+
+                <SportsGroundReviews sportsGroundId={sportsGroundId} ratings={ratings} />
               </div>
 
               {/* PRAVÝ SLOUPEC: výběr termínu */}

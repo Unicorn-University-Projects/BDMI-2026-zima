@@ -465,3 +465,28 @@
     flex-direction: column;
   }
 }
+
+/* ==========================================
+   ŠTÍTEK S PRŮMĚREM (varianta S z návrhu)
+   ========================================== */
+
+.rating-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-4);
+  color: var(--color-status-warning);
+}
+
+.rating-badge-score {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-text-primary);
+}
+
+.rating-badge-count {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-text-tertiary);
+}

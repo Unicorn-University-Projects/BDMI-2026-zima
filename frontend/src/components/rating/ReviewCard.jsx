@@ -23,7 +23,28 @@ function formatCardDate(value) {
   return `${date.getDate()}. ${date.getMonth() + 1}. ${date.getFullYear()}`;
 }
 
-export default function ReviewCard({ name, initials, stars, date, comment, isNew = false }) {
+function Stars({ stars }) {
+  return (
+    <span className="rating-review-stars" aria-label={`${stars} z 5 hvězdiček`}>
+      {STARS.map(star => (
+        <Icon key={star} name="star" size={14} fill={stars >= star ? 'currentColor' : 'none'} />
+      ))}
+    </span>
+  );
+}
+
+export default function ReviewCard({ name, initials, stars, date, comment, isNew = false, compact = false }) {
+  // Ukázka na detailu sportoviště je bez jména i data – jen hvězdičky
+  // a text, ať nepřebíjí výběr termínu vedle.
+  if (compact) {
+    return (
+      <article className="rating-review-card">
+        <Stars stars={stars} />
+        {comment && <p className="rating-review-comment">{comment}</p>}
+      </article>
+    );
+  }
+
   return (
     <article className="rating-review-card">
       <header className="rating-review-head">
@@ -34,16 +55,7 @@ export default function ReviewCard({ name, initials, stars, date, comment, isNew
         <div className="rating-review-who">
           <p className="rating-review-name">{name}</p>
           <p className="rating-review-meta">
-            <span className="rating-review-stars" aria-label={`${stars} z 5 hvězdiček`}>
-              {STARS.map(star => (
-                <Icon
-                  key={star}
-                  name="star"
-                  size={14}
-                  fill={stars >= star ? 'currentColor' : 'none'}
-                />
-              ))}
-            </span>
+            <Stars stars={stars} />
             {` · ${formatCardDate(date)}`}
           </p>
         </div>
