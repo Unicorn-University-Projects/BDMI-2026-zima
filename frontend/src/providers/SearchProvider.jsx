@@ -32,6 +32,17 @@ export default function SearchProvider({ children }) {
 
   useEffect(() => {
     let cancelled = false;
+
+    // Sport a lokalitu backend vyžaduje. Formulář je kontroluje, ale na
+    // výsledky se dá přijít i odkazem bez kritérií – pak se nehledá a
+    // obrazovka jen vyzve k vyplnění, místo chyby z API.
+    if (!sport || !lokalita.trim()) {
+      setResult(null);
+      setError('');
+      setLoading(false);
+      return undefined;
+    }
+
     setLoading(true);
 
     searchSportsGrounds({ sport, lokalita, datum, sort })
@@ -70,9 +81,7 @@ export default function SearchProvider({ children }) {
     // Akce obrazovky
     search: values => applyCriteria({ ...values, sort }),
     setSort: nextSort => applyCriteria({ sport, lokalita, datum, sort: nextSort }),
-    pickDate: nextDate => applyCriteria({ sport, lokalita, datum: nextDate, sort }),
-    // Širší okolí zatím znamená hledat bez omezení na lokalitu.
-    widenArea: () => applyCriteria({ sport, lokalita: '', datum, sort })
+    pickDate: nextDate => applyCriteria({ sport, lokalita, datum: nextDate, sort })
   };
 
   return <SearchContext.Provider value={value}>{children}</SearchContext.Provider>;

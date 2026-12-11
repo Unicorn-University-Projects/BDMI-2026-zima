@@ -5,6 +5,7 @@ import Icon from '../../components/Icons';
 import BackLink from '../../components/common/BackLink';
 import AddSportsGroundDialog from '../../components/sportsGround/AddSportsGroundDialog';
 import SportsGroundList from '../../components/sportsGround/SportsGroundList';
+import { getMe } from '../../calls/auth';
 import {
   createSportsGround,
   deleteVenue,
@@ -24,6 +25,7 @@ export default function VenueDetail() {
   const [showDialog, setShowDialog] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
   const isCreated = location.state?.created === true;
 
   // Smazaný areál nelze zobrazit, proto se po úspěchu odchází na seznam.
@@ -45,10 +47,23 @@ export default function VenueDetail() {
   }
 
   async function load() {
-    const item = await getVenue(id);
+    const [item, me] = await Promise.all([getVenue(id), getMe()]);
+
+    // NP-03: cizí areál se nezobrazuje, i když ho backend vrátit umí.
+    // Když by některý údaj chyběl, kontrola se nepoužije – o oprávnění
+    // stejně rozhoduje backend, tohle je jen to, co nemá chodit na obrazovku.
+    if (item.operatorId && me?.id && item.operatorId !== me.id) {
+      setForbidden(true);
+      setVenue(null);
+      setError('');
+      return;
+    }
+
+    // Seznam sportovišť až po kontrole – u cizího areálu ho není proč načítat.
     const grounds = await listSportsGrounds(id);
     setVenue(item);
     setSportsGrounds(grounds);
+    setForbidden(false);
     setError('');
   }
 
@@ -102,6 +117,20 @@ export default function VenueDetail() {
         <div className="venue-submit-error" role="alert">
           {error}
         </div>
+        <BackLink to="/arealy" className="back">
+          <Icon name="arrow" size={17} />
+          Zpět
+        </BackLink>
+      </div>
+    );
+  }
+
+  if (forbidden) {
+    return (
+      <div className="venue-detail-page">
+        <h1>Areál nebyl nalezen</h1>
+        <p>Tento areál patří jinému provozovateli.</p>
+
         <BackLink to="/arealy" className="back">
           <Icon name="arrow" size={17} />
           Zpět

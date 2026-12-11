@@ -16,10 +16,10 @@ import '../../styles/search.css';
 // ==========================================
 //
 // Obrazovka jen skládá komponenty. Kritéria, výsledky a akce drží
-// SearchProvider; data přicházejí z /booking/sportsGround/search.
+// SearchProvider, data chodí z booking služby přes calls/search.js.
 
 function SearchResultsContent() {
-  const { criteria, result, loading, error, search, setSort, pickDate, widenArea } = useSearch();
+  const { criteria, result, loading, error, search, setSort, pickDate } = useSearch();
 
   // Formulář je řízený lokálně, do URL se zapíše až při odeslání.
   const [form, setForm] = useState(criteria);
@@ -51,6 +51,11 @@ function SearchResultsContent() {
           </p>
         )}
 
+        {/* Odkaz na výsledky bez kritérií – není co hledat. */}
+        {!loading && !error && !result && (
+          <p className="search-message">Vyber sport a zadej lokalitu.</p>
+        )}
+
         {!loading && !error && result && result.total > 0 && (
           <>
             <ResultsToolbar
@@ -73,7 +78,6 @@ function SearchResultsContent() {
             lokalita={criteria.lokalita}
             nextFreeDate={result.nextFreeDate}
             onPickDate={pickDate}
-            onWiderArea={widenArea}
           />
         )}
       </div>
