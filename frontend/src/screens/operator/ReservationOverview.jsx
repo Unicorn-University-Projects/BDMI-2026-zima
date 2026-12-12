@@ -44,7 +44,7 @@ function flashText(flash) {
   if (flash.kind === 'rejected') {
     return `Rezervace zamítnuta. Slot je znovu volný a ${name} uvidí důvod.`;
   }
-  return `Rezervace zrušena. Slot je znovu volný a ${name} ${flash.feminine ? 'dostala' : 'dostal'} e-mail s důvodem.`;
+  return `Rezervace zrušena. Slot je znovu volný. ${name} uvidí důvod v Moje rezervace.`;
 }
 
 export default function ReservationOverview() {

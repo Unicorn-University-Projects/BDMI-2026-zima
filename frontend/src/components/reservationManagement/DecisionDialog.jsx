@@ -25,7 +25,7 @@ const TEXTS = {
     title: 'Zrušit potvrzenou rezervaci?',
     label: 'Důvod zrušení',
     hint: (reservation) =>
-      `${reservation.athleteFirstName || 'Sportovec'} dostane e-mail s důvodem a uvidí ho v historii.`,
+      `${reservation.athleteFirstName || 'Sportovec'} uvidí důvod v Moje rezervace.`,
     submit: 'Zrušit rezervaci',
     icon: 'trash'
   }
