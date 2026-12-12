@@ -1,7 +1,11 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
+import sportsGroundDao from "../../dao/sports-ground-dao.js";
 import venueDao from "../../dao/venue-dao.js";
+import clock from "../../utils/clock.js";
+import { buildOccupancy, countDays, MAX_OCCUPANCY_DAY_COUNT } from "../../utils/occupancy.js";
+import { getPragueNow } from "../../utils/slots.js";
 import { forbidden, invalidDtoIn, trimDtoIn, unauthenticated } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -23,6 +27,24 @@ const validate = ajv.compile(schema);
 
 function readDtoIn(req) {
   return trimDtoIn(req.method === "GET" ? (req.query ?? {}) : (req.body ?? {}));
+}
+
+// Obsazenost areálu (sportoviště × dny × sloty) pro období dateFrom–dateTo.
+// Filtr state se na ni nevztahuje – slot obsazují všechny nezrušené rezervace.
+async function loadOccupancy(venueId, dateFrom, dateTo, requestContext) {
+  const sportsGroundList = await sportsGroundDao.listByVenue(venueId, requestContext);
+  const reservationList = await reservationDao.listBySportsGroundListAndDateRange(
+    sportsGroundList.map((item) => item.id),
+    dateFrom,
+    dateTo,
+  );
+  return buildOccupancy({
+    sportsGroundList,
+    reservationList,
+    dateFrom,
+    dateTo,
+    now: getPragueNow(clock.now()),
+  });
 }
 
 async function listByVenueAbl(req, res) {
@@ -67,15 +89,31 @@ async function listByVenueAbl(req, res) {
     );
 
     const dtoOut = { itemList };
+    const warnings = [];
     if (unsupportedKeyList.length > 0) {
-      dtoOut.warnings = [
-        {
-          code: "reservation/listByVenue/unsupportedKeys",
-          message: "Vstup obsahuje nepodporované klíče.",
-          params: { unsupportedKeyList },
-        },
-      ];
+      warnings.push({
+        code: "reservation/listByVenue/unsupportedKeys",
+        message: "Vstup obsahuje nepodporované klíče.",
+        params: { unsupportedKeyList },
+      });
     }
+
+    // Obsazenost jen pro ohraničené období (týdenní přehled). Bez dateFrom
+    // a dateTo (např. seznam čekajících rezervací) se nepočítá.
+    if (dtoIn.dateFrom && dtoIn.dateTo) {
+      const dayCount = countDays(dtoIn.dateFrom, dtoIn.dateTo);
+      if (dayCount != null && dayCount <= MAX_OCCUPANCY_DAY_COUNT) {
+        dtoOut.occupancy = await loadOccupancy(dtoIn.venueId, dtoIn.dateFrom, dtoIn.dateTo, { userId, role });
+      } else {
+        warnings.push({
+          code: "reservation/listByVenue/occupancyRangeInvalid",
+          message: `Obsazenost lze zobrazit jen pro období nejvýše ${MAX_OCCUPANCY_DAY_COUNT} dní, kde dateFrom není po dateTo.`,
+          params: { dateFrom: dtoIn.dateFrom, dateTo: dtoIn.dateTo, maxDayCount: MAX_OCCUPANCY_DAY_COUNT },
+        });
+      }
+    }
+
+    if (warnings.length > 0) dtoOut.warnings = warnings;
     return res.json(dtoOut);
   } catch (e) {
     console.error(e);

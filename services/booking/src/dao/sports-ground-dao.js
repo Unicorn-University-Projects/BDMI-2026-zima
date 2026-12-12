@@ -178,6 +178,36 @@ async function getFromVenue(id, { userId, role } = {}) {
   return sportsGround;
 }
 
+// Sportoviště areálu, který není v ukázkových datech (např. ho test právě založil
+// ve službě venue), se v paměťovém režimu načtou přes venue sportsGround/list.
+async function listByVenueFromVenue(venueId, { userId, role } = {}) {
+  if (!venueUrl) return [];
+
+  const url = new URL("/sportsGround/list", venueUrl);
+  url.searchParams.set("venueId", venueId);
+
+  const response = await fetch(url, {
+    headers: {
+      "X-Gateway-Secret": gatewaySecret,
+      ...(userId ? { "X-User-Id": userId } : {}),
+      ...(role ? { "X-User-Role": role } : {}),
+    },
+  });
+
+  if (response.status === 404) return [];
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`Venue sportsGround/list failed (${response.status}): ${body}`);
+  }
+
+  const { itemList = [] } = await response.json();
+  return itemList;
+}
+
+function compareByName(a, b) {
+  return String(a.name).localeCompare(String(b.name), "cs");
+}
+
 // ---------- DAO metody (názvy podle Application Modelu) ----------
 
 // requestContext ({ userId, role }) se použije jen při načtení ze služby venue.
@@ -210,9 +240,30 @@ async function listActiveByVenueListAndSport(venueIdList, sportCode) {
   return attachSchedules(rows);
 }
 
+// Všechna sportoviště areálu (aktivní i neaktivní) s otevírací dobou a ceníkem,
+// seřazená podle názvu (Application Model, SportsGround.listByVenue). Stránkování
+// není potřeba – areál má sportovišť jednotky.
+async function listByVenue(venueId, requestContext = {}) {
+  if (useMemory) {
+    const isSeededVenue = memoryStore.state.venues.some((item) => item.id === venueId);
+    const itemList = isSeededVenue
+      ? memoryAttach(memoryRows((item) => item.venueId === venueId))
+      : await listByVenueFromVenue(venueId, requestContext);
+    return [...itemList].sort(compareByName);
+  }
+  const [rows] = await pool.execute(
+    `${SELECT_SPORTS_GROUND}
+     WHERE sg.venueId = ?
+     ORDER BY sg.name ASC`,
+    [venueId],
+  );
+  return attachSchedules(rows);
+}
+
 export { formatTime, mapPriceList, parsePeakDays };
 
 export default {
   get,
   listActiveByVenueListAndSport,
+  listByVenue,
 };
