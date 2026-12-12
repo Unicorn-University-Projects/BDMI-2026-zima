@@ -62,6 +62,9 @@ function Layout() {
   // Přihlášený uživatel (jméno a role v dolní části menu)
   const [me, setMe] = useState(null);
 
+  // Nepodařilo se načíst přihlášeného uživatele (např. neběží backend)
+  const [meFailed, setMeFailed] = useState(false);
+
   // Počet rezervací, které čekají na potvrzení (odznak u položky Přehled).
   // Načítá se při každé změně stránky, takže po potvrzení nebo zamítnutí
   // rezervace číslo hned klesne.
@@ -75,11 +78,16 @@ function Layout() {
         if (e.status === 401) {
           clearToken();
           navigate('/prihlaseni', { replace: true });
+          return;
         }
+        setMeFailed(true);
       });
   }, []);
 
   useEffect(() => {
+    // Počet čekajících rezervací zajímá jen provozovatele
+    if (me?.role !== 'operator') return undefined;
+
     let cancelled = false;
 
     countPendingReservations(pragueToday())
@@ -93,7 +101,7 @@ function Layout() {
     return () => {
       cancelled = true;
     };
-  }, [location.pathname]);
+  }, [location.pathname, me?.role]);
 
   const odhlasit = () => {
     clearToken();
@@ -103,6 +111,27 @@ function Layout() {
   const initials = me
     ? `${me.firstName?.[0] || ''}${me.surName?.[0] || ''}`.toUpperCase()
     : '';
+
+  // Trasy provozovatele (Přehled, Areály, Profil) jsou jen pro roli provozovatel.
+  // Dokud se role nenačte, nezobrazuje se nic, aby sportovci neproblikl panel provozovatele.
+  if (meFailed) {
+    return (
+      <div className="app">
+        <main className="content">
+          <p>Nepodařilo se načíst přihlášeného uživatele. Zkus to prosím později.</p>
+          <button type="button" onClick={odhlasit}>Odhlásit se</button>
+        </main>
+      </div>
+    );
+  }
+
+  if (!me) {
+    return null;
+  }
+
+  if (me.role !== 'operator') {
+    return <Navigate to="/hledat" replace />;
+  }
 
   return (
     <div className="app">

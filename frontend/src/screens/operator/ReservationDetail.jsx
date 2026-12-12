@@ -270,7 +270,7 @@ export default function ReservationDetail() {
             {reservation.state === 'created' && (
               <>
                 <h2>Čeká na tvoje rozhodnutí</h2>
-                <p>{firstName} uvidí výsledek hned a dostane e-mail.</p>
+                <p>{firstName} uvidí výsledek hned v Moje rezervace.</p>
 
                 <button
                   type="button"
@@ -295,7 +295,7 @@ export default function ReservationDetail() {
             {reservation.state === 'confirmed' && (
               <>
                 <h2>Rezervace je potvrzená</h2>
-                <p>Když ji musíš zrušit (např. údržba), {firstName} dostane e-mail s důvodem.</p>
+                <p>Když ji musíš zrušit (např. údržba), {firstName} uvidí důvod v Moje rezervace.</p>
 
                 <button
                   type="button"
