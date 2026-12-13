@@ -1,6 +1,6 @@
-import playspotLogo from './assets/playspot-logo.png';
-import React, { useEffect, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import playspotLogo from "./assets/playspot-logo.png";
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
 
 import {
   BrowserRouter,
@@ -10,37 +10,37 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate
-} from 'react-router-dom';
+  useNavigate,
+} from "react-router-dom";
 
 // Přihlášení, registrace a obnova hesla (obrazovky z Figmy) a práce s tokenem
-import App from './App';
-import { apiFetch, clearToken, getToken } from './calls/api';
-import { countPendingReservations } from './calls/reservations';
+import App from "./App";
+import { apiFetch, clearToken, getToken } from "./calls/api";
+import { countPendingReservations } from "./calls/reservations";
 
 // Komponenty
-import Icon from './components/Icons';
+import Icon from "./components/Icons";
 
 // Stránky aplikace
-import VenueList from './screens/operator/VenueList';
-import VenueForm from './screens/operator/VenueForm';
-import VenueDetail from './screens/operator/VenueDetail';
-import SportsGroundDetail from './screens/operator/SportsGroundDetail';
-import OpeningHoursPricing from './screens/operator/OpeningHoursPricing';
-import ReservationOverview from './screens/operator/ReservationOverview';
-import ReservationDetail from './screens/operator/ReservationDetail';
-import SearchResults from './screens/athlete/SearchResults';
-import ReservationSummary from './screens/athlete/ReservationSummary';
-import AthleteSportsGroundDetail from './screens/athlete/AthleteSportsGroundDetail';
-import MyReservations from './screens/athlete/MyReservations';
-import RateReservation from './screens/athlete/RateReservation';
-import SportsGroundRatings from './screens/athlete/SportsGroundRatings';
+import VenueList from "./screens/operator/VenueList";
+import VenueForm from "./screens/operator/VenueForm";
+import VenueDetail from "./screens/operator/VenueDetail";
+import SportsGroundDetail from "./screens/operator/SportsGroundDetail";
+import OpeningHoursPricing from "./screens/operator/OpeningHoursPricing";
+import ReservationOverview from "./screens/operator/ReservationOverview";
+import ReservationDetail from "./screens/operator/ReservationDetail";
+import SearchResults from "./screens/athlete/SearchResults";
+import ReservationSummary from "./screens/athlete/ReservationSummary";
+import AthleteSportsGroundDetail from "./screens/athlete/AthleteSportsGroundDetail";
+import MyReservations from "./screens/athlete/MyReservations";
+import RateReservation from "./screens/athlete/RateReservation";
+import SportsGroundRatings from "./screens/athlete/SportsGroundRatings";
 
 // Pomocné funkce
-import { pragueToday } from './utils/slotDates';
+import { pragueToday } from "./utils/slotDates";
 
 // Styly
-import './style.css';
+import "./style.css";
 
 // ==========================================
 // HLAVNÍ ROZLOŽENÍ APLIKACE
@@ -55,9 +55,12 @@ function RequireAuth({ children }) {
 }
 
 function Layout() {
-
   const navigate = useNavigate();
   const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.key]);
 
   // Přihlášený uživatel (jméno a role v dolní části menu)
   const [me, setMe] = useState(null);
@@ -71,13 +74,13 @@ function Layout() {
   const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
-    apiFetch('/auth/user/getMe')
+    apiFetch("/auth/user/getMe")
       .then((data) => setMe(data.user || data))
       .catch((e) => {
         // Token vypršel nebo není platný -> odhlásit a poslat na přihlášení
         if (e.status === 401) {
           clearToken();
-          navigate('/prihlaseni', { replace: true });
+          navigate("/prihlaseni", { replace: true });
           return;
         }
         setMeFailed(true);
@@ -86,7 +89,7 @@ function Layout() {
 
   useEffect(() => {
     // Počet čekajících rezervací zajímá jen provozovatele
-    if (me?.role !== 'operator') return undefined;
+    if (me?.role !== "operator") return undefined;
 
     let cancelled = false;
 
@@ -105,12 +108,12 @@ function Layout() {
 
   const odhlasit = () => {
     clearToken();
-    navigate('/prihlaseni', { replace: true });
+    navigate("/prihlaseni", { replace: true });
   };
 
   const initials = me
-    ? `${me.firstName?.[0] || ''}${me.surName?.[0] || ''}`.toUpperCase()
-    : '';
+    ? `${me.firstName?.[0] || ""}${me.surName?.[0] || ""}`.toUpperCase()
+    : "";
 
   // Trasy provozovatele (Přehled, Areály, Profil) jsou jen pro roli provozovatel.
   // Dokud se role nenačte, nezobrazuje se nic, aby sportovci neproblikl panel provozovatele.
@@ -118,8 +121,12 @@ function Layout() {
     return (
       <div className="app">
         <main className="content">
-          <p>Nepodařilo se načíst přihlášeného uživatele. Zkus to prosím později.</p>
-          <button type="button" onClick={odhlasit}>Odhlásit se</button>
+          <p>
+            Nepodařilo se načíst přihlášeného uživatele. Zkus to prosím později.
+          </p>
+          <button type="button" onClick={odhlasit}>
+            Odhlásit se
+          </button>
         </main>
       </div>
     );
@@ -129,107 +136,112 @@ function Layout() {
     return null;
   }
 
-  if (me.role !== 'operator') {
+  if (me.role !== "operator") {
     return <Navigate to="/hledat" replace />;
   }
 
   return (
-    <div className="app">
-
+    <div className="app operator-layout">
       {/* ====================================
           BOČNÍ MENU
-      ==================================== */}
+          ==================================== */}
 
-      <aside className="sidebar">
-
+      <aside className={menuOpen ? "sidebar-open sidebar" : "sidebar"}>
         {/* LOGO PLAY SPOT */}
-
-        
-        <Link className="brand" to="/arealy">
-        <img
-            src={playspotLogo}
-            alt="PLAY SPOT"
-            className="playspot-logo"
-        />
-        </Link>
-
+        <div className="sidebar-header">
+          <Link className="brand" to="/arealy">
+            <img src={playspotLogo} alt="PLAY SPOT" className="playspot-logo" />
+          </Link>
+          <button
+            className="sidebar-toggle"
+            type="button"
+            aria-label={menuOpen ? "Zavřít navigaci" : "Otevřít navigaci"}
+            aria-expanded={menuOpen}
+            aria-controls="operator-menu"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span className="sidebar-toggle-icon" aria-hidden="true"></span>
+          </button>
+        </div>
 
         {/* NAVIGACE */}
+        <div className="sidebar-panel" id="operator-menu">
+          <nav aria-label="Hlavní navigace">
+            {/* PŘEHLED */}
 
-        <nav aria-label="Hlavní navigace">
+            <NavLink
+              to="/prehled"
+              className={({ isActive }) =>
+                "nav-link " + (isActive ? "active" : "")
+              }
+            >
+              <Icon name="home" size={16} />
+              Přehled
+              {pendingCount > 0 && (
+                <span
+                  className="nav-count"
+                  aria-label={`Čeká na potvrzení: ${pendingCount}`}
+                >
+                  {pendingCount}
+                </span>
+              )}
+            </NavLink>
 
-          {/* PŘEHLED */}
+            {/* AREÁLY */}
 
-          <NavLink
-            to="/prehled"
-            className={({ isActive }) =>
-              'nav-link ' + (isActive ? 'active' : '')
-            }
-          >
-            <Icon name="home" size={16} />
-            Přehled
-            {pendingCount > 0 && (
-              <span
-                className="nav-count"
-                aria-label={`Čeká na potvrzení: ${pendingCount}`}
-              >
-                {pendingCount}
-              </span>
-            )}
-          </NavLink>
+            <NavLink
+              to="/arealy"
+              className={({ isActive }) =>
+                "nav-link " + (isActive ? "active" : "")
+              }
+            >
+              <Icon name="pin" size={21} />
+              Areály
+            </NavLink>
 
-          {/* AREÁLY */}
+            {/* PROFIL */}
 
-          <NavLink
-            to="/arealy"
-            className={({ isActive }) =>
-              'nav-link ' + (isActive ? 'active' : '')
-            }
-          >
-            <Icon name="pin" size={21} />
-            Areály
-          </NavLink>
+            <span
+              className="nav-link disabled"
+              title="Profil bude dostupný později"
+            >
+              <Icon name="user" size={21} />
+              Profil
+            </span>
+          </nav>
 
-          {/* PROFIL */}
-
-          <span
-            className="nav-link disabled"
-            title="Profil bude dostupný později"
-          >
-            <Icon name="user" size={21} />
-            Profil
-          </span>
-
-        </nav>
-
-        {/* ==================================
+          {/* ==================================
             PROFIL PROVOZOVATELE
-        ================================== */}
+            ================================== */}
 
-        
-        <div className="sidebar-footer">
+          <div className="sidebar-footer">
+            <span className="avatar">{initials}</span>
 
-        <span className="avatar">{initials}</span>
+            <div className="sidebar-user-info">
+              <strong>{me ? `${me.firstName} ${me.surName}` : ""}</strong>
+              <small>
+                {me?.role === "operator"
+                  ? "Provozovatel"
+                  : me?.role === "athlete"
+                    ? "Sportovec"
+                    : ""}
+              </small>
+            </div>
 
-        <div className="sidebar-user-info">
-            <strong>{me ? `${me.firstName} ${me.surName}` : ''}</strong>
-            <small>{me?.role === 'operator' ? 'Provozovatel' : me?.role === 'athlete' ? 'Sportovec' : ''}</small>
+            <span
+              className="sidebar-logout"
+              title="Odhlásit se"
+              role="button"
+              tabIndex={0}
+              onClick={odhlasit}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") odhlasit();
+              }}
+            >
+              <Icon name="logout" size={19} />
+            </span>
+          </div>
         </div>
-
-        <span
-          className="sidebar-logout"
-          title="Odhlásit se"
-          role="button"
-          tabIndex={0}
-          onClick={odhlasit}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') odhlasit(); }}
-        >
-            <Icon name="logout" size={19} />
-        </span>
-
-        </div>
-
-
       </aside>
 
       {/* ====================================
@@ -237,27 +249,17 @@ function Layout() {
       ==================================== */}
 
       <div className="main">
-
-
         {/* ==================================
             OBSAH APLIKACE
         ================================== */}
 
         <main className="content">
-
           <Routes>
-
             {/* Výchozí přesměrování */}
-            <Route
-              path="/"
-              element={<Navigate to="/arealy" replace />}
-            />
+            <Route path="/" element={<Navigate to="/arealy" replace />} />
 
             {/* Přehled rezervací provozovatele a detail rezervace (US-09) */}
-            <Route
-              path="/prehled"
-              element={<ReservationOverview />}
-            />
+            <Route path="/prehled" element={<ReservationOverview />} />
 
             <Route
               path="/prehled/rezervace/:reservationId"
@@ -265,16 +267,10 @@ function Layout() {
             />
 
             {/* Seznam areálů */}
-            <Route
-              path="/arealy"
-              element={<VenueList />}
-            />
+            <Route path="/arealy" element={<VenueList />} />
 
             {/* Vytvoření nového areálu */}
-            <Route
-              path="/arealy/novy"
-              element={<VenueForm />}
-            />
+            <Route path="/arealy/novy" element={<VenueForm />} />
 
             {/* Úprava existujícího areálu */}
             <Route
@@ -282,7 +278,10 @@ function Layout() {
               element={<VenueForm key="edit" />}
             />
 
-            <Route path="/arealy/:id/sportoviste/:sportsGroundId/nastaveni" element={<OpeningHoursPricing />} />
+            <Route
+              path="/arealy/:id/sportoviste/:sportsGroundId/nastaveni"
+              element={<OpeningHoursPricing />}
+            />
 
             {/* Detail sportoviště – otevírací doba, ceník a náhled slotů */}
             <Route
@@ -291,23 +290,13 @@ function Layout() {
             />
 
             {/* Detail konkrétního areálu */}
-            <Route
-              path="/arealy/:id"
-              element={<VenueDetail />}
-            />
+            <Route path="/arealy/:id" element={<VenueDetail />} />
 
             {/* Neznámá URL */}
-            <Route
-              path="*"
-              element={<Navigate to="/arealy" replace />}
-            />
-
+            <Route path="*" element={<Navigate to="/arealy" replace />} />
           </Routes>
-
         </main>
-
       </div>
-
     </div>
   );
 }
@@ -319,7 +308,6 @@ function Layout() {
 function Root() {
   return (
     <Routes>
-
       {/* Přihlášení, registrace, obnova hesla a úvodní stránka sportovce.
           Všechny cesty sdílí jednu komponentu App, takže se její stav nezahazuje při přepínání. */}
       <Route element={<App />}>
@@ -411,15 +399,12 @@ function Root() {
           </RequireAuth>
         }
       />
-
     </Routes>
   );
 }
 
-createRoot(
-  document.getElementById('root')
-).render(
+createRoot(document.getElementById("root")).render(
   <BrowserRouter>
     <Root />
-  </BrowserRouter>
+  </BrowserRouter>,
 );
