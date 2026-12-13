@@ -131,18 +131,31 @@ export async function rejectReservation(id, rejectionReason) {
   return mapOperatorReservation(data.reservation);
 }
 
-// Provozovatel zruší vytvořenou nebo potvrzenou rezervaci, vždy s důvodem.
-export async function cancelReservation(id, rejectionReason) {
+// Společné volání storna pro sportovce i provozovatele.
+// apiFetch připojí přihlašovací token, podle kterého backend pozná roli uživatele.
+async function requestCancellation(id, rejectionReason) {
   const data = await apiFetch('/booking/reservation/cancel', {
     method: 'POST',
+
+    // Sportovec důvod nepředává. JSON.stringify vynechá hodnotu undefined, takže v jeho požadavku zůstane pouze ID rezervace.
     body: JSON.stringify({ id, rejectionReason })
   });
-  return mapOperatorReservation(data.reservation);
+
+  // Backend po úspěšném stornu vrátí aktualizovanou rezervaci.
+  return data.reservation;
 }
 
-// Kolik rezervací čeká na potvrzení ve všech areálech provozovatele
-// (červený odznak u položky Přehled v menu). Areál, který se nenačte,
-// se přeskočí – odznak je jen pomůcka a nesmí shodit menu.
+// Provozovatel vždy uvádí důvod. Výsledek převedeme do formátu používaného v přehledu rezervací provozovatele.
+export async function cancelReservation(id, rejectionReason) {
+  return mapOperatorReservation(await requestCancellation(id, rejectionReason));
+}
+
+// Sportovec posílá pouze ID rezervace. Backend ověří vlastnictví, stav rezervace a to, zda do začátku zbývá aspoň 24 hodin.
+export async function cancelMyReservation(id) {
+  return requestCancellation(id);
+}
+
+// Kolik rezervací čeká na potvrzení ve všech areálech provozovatele (červený odznak u položky Přehled v menu). Areál, který se nenačte, se přeskočí – odznak je jen pomůcka a nesmí shodit menu.
 export async function countPendingReservations(today) {
   const venues = await listVenues();
   const results = await Promise.allSettled(

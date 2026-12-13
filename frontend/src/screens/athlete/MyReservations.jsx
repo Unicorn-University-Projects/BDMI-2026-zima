@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { clearToken } from '../../calls/api';
-import { listMyReservations } from '../../calls/reservations';
+import { cancelMyReservation, listMyReservations } from '../../calls/reservations';
 import { mapRatingsByReservation } from '../../calls/ratings';
 import AthleteTopBar from '../../components/athlete/AthleteTopBar';
 import Icon from '../../components/Icons';
@@ -102,9 +102,47 @@ function ReservationCard({ reservation, onShow, rating }) {
   );
 }
 
-function ReservationDialog({ reservation, onClose }) {
+// Čas rezervace je v pražském pásmu. Převod zohlední i letní čas.
+function formatTimeRemaining({ date, startTime }, now = Date.now()) {
+  const localStart = Date.parse(timestamp(date, startTime) + 'Z');
+  if (!Number.isFinite(localStart)) return '';
+
+  let start = localStart;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { year, month, day, hour, minute } = Object.fromEntries(
+      pragueDateTime.formatToParts(new Date(start)).map(({ type, value }) => [type, value])
+    );
+    const shown = Date.parse(timestamp(year + '-' + month + '-' + day, hour + ':' + minute) + 'Z');
+
+    if (shown === localStart) {
+      if (start <= now) return '';
+      const hours = Math.floor((start - now) / 3_600_000);
+      const duration = hours > 0
+        ? new Intl.NumberFormat('cs-CZ', { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format(hours)
+        : 'méně než hodina';
+      return 'Do ' + formatShortDate(date) + ' ' + startTime + ' zbývá ' + duration + '.';
+    }
+
+    start += localStart - shown;
+  }
+
+  return '';
+}
+
+function ReservationDialog({ reservation, now, onCancelled, onClose }) {
   const dialog = useRef(null);
+  const dismissButton = useRef(null);
+  const navigate = useNavigate();
   const place = reservationPlace(reservation);
+  const [confirming, setConfirming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState(null);
+
+  // Tlačítko nabídneme u čekající nebo potvrzené rezervace před začátkem.
+  // Limit 24 hodin ověřuje backend.
+  const canCancel = ['created', 'confirmed'].includes(reservation.state) &&
+    timestamp(reservation.date, reservation.startTime) > now;
+  const tooLate = cancelError?.code === 'reservation/cancel/tooLate';
 
   useEffect(() => {
     const element = dialog.current;
@@ -112,15 +150,134 @@ function ReservationDialog({ reservation, onClose }) {
     return () => element.close();
   }, []);
 
+  useEffect(() => {
+    // Po změně obsahu přesuneme fokus na bezpečné tlačítko.
+    if (confirming) dismissButton.current?.focus();
+  }, [confirming, tooLate]);
+
+  function closeOrBack() {
+    if (confirming && !tooLate) {
+      setConfirming(false);
+      setCancelError(null);
+    } else {
+      onClose();
+    }
+  }
+
+  async function handleCancellation() {
+    // První kliknutí otevře potvrzení. Pouze potvrzení odešle storno na server.
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
+
+    setCancelling(true);
+    setCancelError(null);
+
+    try {
+      onCancelled(await cancelMyReservation(reservation.id));
+    } catch (error) {
+      if (error.status === 401) {
+        clearToken();
+        navigate('/prihlaseni', { replace: true });
+        return;
+      }
+
+      setCancelError(error);
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  function handleEscape(event) {
+    event.preventDefault();
+    if (!cancelling) closeOrBack();
+  }
+
+  if (confirming) {
+    // Po odmítnutí kvůli limitu zobrazíme ve stejném okně kontakt na areál.
+    const contact = tooLate ? (cancelError.venueContact ?? reservation.venueContact) : null;
+    const phone = contact?.phoneNumber;
+    const email = contact?.emailAddress;
+    const contactUrl = phone ? 'tel:' + phone.replace(/[^\d+]/g, '') : email ? 'mailto:' + email : null;
+    const reservationName = [reservation.sportsGroundName, reservation.venueName]
+      .filter(Boolean).join(' · ') || 'Sportoviště';
+
+    return (
+      <dialog
+        className="my-reservations-dialog my-reservations-dialog--cancel"
+        ref={dialog}
+        aria-labelledby="reservation-dialog-title"
+        aria-describedby="cancellation-description"
+        onCancel={handleEscape}
+      >
+        <span
+          className={'my-reservations-cancel-icon' + (tooLate ? ' my-reservations-cancel-icon--warning' : '')}
+          aria-hidden="true"
+        >
+          <Icon name={tooLate ? 'warning' : 'trash'} size={22} />
+        </span>
+
+        <h2 id="reservation-dialog-title">
+          {tooLate ? 'Rezervaci už nejde zrušit' : 'Zrušit rezervaci?'}
+        </h2>
+        <p id="cancellation-description" className="my-reservations-cancel-description">
+          {tooLate
+            ? [
+                'Zrušit jde nejpozději 24 hodin před začátkem.',
+                formatTimeRemaining(reservation),
+                'Domluv se přímo s areálem.'
+              ].filter(Boolean).join(' ')
+            : 'Termín se hned uvolní ostatním. Zrušení nejde vrátit zpět.'}
+        </p>
+
+        {tooLate ? (
+          contactUrl && (
+            <div className="my-reservations-cancel-summary">
+              <strong>{contact?.name || reservation.venueName || 'Kontakt na areál'}</strong>
+              <div>{phone ? 'Telefon: ' + phone : 'E-mail: ' + email}</div>
+            </div>
+          )
+        ) : (
+          <div className="my-reservations-cancel-summary">
+            <strong>{reservationName}</strong>
+            <div>{formatShortDate(reservation.date)} · {formatTimeRange(reservation.startTime)}</div>
+          </div>
+        )}
+
+        {cancelError && !tooLate && (
+          <p className="my-reservations-cancel-error" role="alert">
+            {cancelError.status ? cancelError.message : 'Rezervaci se nepodařilo zrušit. Zkus to znovu.'}
+          </p>
+        )}
+
+        <div className="my-reservations-cancel-actions">
+          {tooLate ? (
+            contactUrl && (
+              <a className="ps-btn ps-btn-primary" href={contactUrl}>
+                <Icon name={phone ? 'phone' : 'mail'} size={18} />
+                {phone ? 'Zavolat do areálu' : 'Napsat do areálu'}
+              </a>
+            )
+          ) : (
+            <button type="button" className="ps-btn my-reservations-cancel-danger" onClick={handleCancellation} disabled={cancelling}>
+              {cancelling ? 'Ruším rezervaci…' : 'Ano, zrušit rezervaci'}
+            </button>
+          )}
+          <button type="button" className="ps-btn ps-btn-outline" ref={dismissButton} onClick={closeOrBack} disabled={cancelling}>
+            {tooLate ? 'Rozumím' : 'Ponechat rezervaci'}
+          </button>
+        </div>
+      </dialog>
+    );
+  }
+
   return (
     <dialog
       className="my-reservations-dialog"
       ref={dialog}
       aria-labelledby="reservation-dialog-title"
-      onCancel={event => {
-        event.preventDefault();
-        onClose();
-      }}
+      onCancel={handleEscape}
     >
       <h2 id="reservation-dialog-title">Detail rezervace</h2>
       <p><strong>{reservation.sportsGroundName ?? 'Sportoviště'}</strong></p>
@@ -131,6 +288,11 @@ function ReservationDialog({ reservation, onClose }) {
       {reservation.rejectionReason && <p>Důvod: {reservation.rejectionReason}</p>}
       <div className="my-reservations-actions">
         <button type="button" className="ps-btn ps-btn-outline" onClick={onClose}>Zavřít</button>
+        {canCancel && (
+          <button type="button" className="ps-btn ps-btn-outline" onClick={handleCancellation}>
+            Zrušit rezervaci
+          </button>
+        )}
       </div>
     </dialog>
   );
@@ -198,6 +360,23 @@ export default function MyReservations() {
     setAttempt(value => value + 1);
   }
 
+  function handleCancelled(updated) {
+    /// Stav bereme z odpovědi backendu a ponecháme údaje pro kartu rezervace.
+    setReservations(items => items.map(item => {
+      if (item.id !== updated.id) return item;
+      return {
+        ...item,
+        state: updated.state,
+        rejectionReason: updated.rejectionReason ?? '',
+        cancelledAt: updated.cancelledAt ?? null,
+        updatedAt: updated.updatedAt
+      };
+    }));
+
+    // Zrušenou rezervaci existující filtr zobrazí v historii.
+    setSelection(null);
+  }
+
   return (
     <CurrentUserProvider>
       <div className="search-page my-reservations-page">
@@ -236,6 +415,8 @@ export default function MyReservations() {
           {selection && (
             <ReservationDialog
               reservation={selection}
+              now={now}
+              onCancelled={handleCancelled}
               onClose={() => setSelection(null)}
             />
           )}

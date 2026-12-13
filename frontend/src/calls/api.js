@@ -36,6 +36,7 @@ export async function apiFetch(path, options = {}) {
     error.code = data.code;
     error.params = data.params;
     error.status = response.status;
+    error.venueContact = data.venueContact;
     throw error;
   }
 
