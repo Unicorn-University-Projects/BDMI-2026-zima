@@ -1,9 +1,8 @@
-
 /* ==========================================
    PLAYSPOT - HLAVNÍ STYLY
 ========================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap");
 
 /* ==========================================
    0. DESIGN TOKENY (Figma: kolekce Color, Spacing & Radius)
@@ -30,7 +29,8 @@
   /* Klikatelné karty (areály, sportoviště). Hodnoty podle komponenty
      Sports ground card v návrhu – na hover se rámeček zesílí a karta
      se nadzvedne stínem. */
-  --shadow-card-hover: 0 2px 4px rgba(23, 20, 41, 0.04), 0 12px 32px rgba(23, 20, 41, 0.1);
+  --shadow-card-hover:
+    0 2px 4px rgba(23, 20, 41, 0.04), 0 12px 32px rgba(23, 20, 41, 0.1);
 
   /* Akce */
   --color-action-primary: #7447eb;
@@ -137,12 +137,7 @@ button {
 .main {
   flex: 1;
   min-width: 0;
-  background: linear-gradient(
-    180deg,
-    #f0eaff 0%,
-    #faf8ff 32%,
-    #ffffff 75%
-  );
+  background: linear-gradient(180deg, #f0eaff 0%, #faf8ff 32%, #ffffff 75%);
 }
 
 /* ==========================================
@@ -351,7 +346,6 @@ button {
 /* ==========================================
    7. HORNÍ LIŠTA
 ========================================== */
-
 
 /* ==========================================
    8. OBSAH STRÁNEK
@@ -1070,7 +1064,6 @@ textarea::placeholder {
 ========================================== */
 
 @media (max-width: 900px) {
-
   .content {
     padding: 32px 25px 60px;
   }
@@ -1104,7 +1097,6 @@ textarea::placeholder {
 ========================================== */
 
 @media (max-width: 800px) {
-
   .sidebar {
     width: 76px;
     min-width: 76px;
@@ -1162,7 +1154,6 @@ textarea::placeholder {
 ========================================== */
 
 @media (max-width: 650px) {
-
   .venues-heading {
     flex-direction: column;
     align-items: flex-start;
@@ -1215,7 +1206,6 @@ textarea::placeholder {
 }
 
 @media (max-width: 550px) {
-
   .sidebar {
     width: 59px;
     min-width: 59px;
@@ -1243,7 +1233,6 @@ textarea::placeholder {
   .form-card {
     padding: 23px 18px;
   }
-
 }
 
 /* ==========================================
@@ -1516,7 +1505,6 @@ textarea::placeholder {
 ========================================== */
 
 @media (max-width: 700px) {
-
   .venue-detail-header {
     align-items: flex-start;
     flex-direction: column;
@@ -1757,7 +1745,9 @@ textarea::placeholder {
 
   color: #918aa5;
 
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 
 .venue-input:focus-within {
@@ -1907,7 +1897,6 @@ textarea::placeholder {
 ========================================== */
 
 @media (max-width: 800px) {
-
   .venue-form-page {
     max-width: 100%;
   }
@@ -1924,7 +1913,6 @@ textarea::placeholder {
     gap: 6px;
     font-size: 11px;
   }
-
 }
 
 /* ==========================================
@@ -1932,7 +1920,6 @@ textarea::placeholder {
 ========================================== */
 
 @media (max-width: 550px) {
-
   .venue-form-heading h1 {
     font-size: 25px;
   }
@@ -1955,7 +1942,6 @@ textarea::placeholder {
   .venue-btn-submit {
     flex: 1;
   }
-
 }
 
 /* ==========================================
@@ -2251,7 +2237,6 @@ textarea::placeholder {
   .venue-form-card {
     padding: 25px 20px;
   }
-
 }
 
 @media (max-width: 550px) {
@@ -2405,7 +2390,6 @@ textarea::placeholder {
 /* Responzivita */
 
 @media (max-width: 900px) {
-
   .venues-list-card {
     flex-wrap: wrap;
   }
@@ -2415,7 +2399,6 @@ textarea::placeholder {
     flex-wrap: wrap;
     justify-content: flex-start;
   }
-
 }
 
 /* ==========================================
@@ -2427,7 +2410,7 @@ textarea::placeholder {
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-family: 'Outfit', Inter, Arial, sans-serif;
+  font-family: "Outfit", Inter, Arial, sans-serif;
 }
 
 /* Gradient v horní části obrazovky dodává už .main, zde se neopakuje. */
@@ -2794,7 +2777,6 @@ textarea::placeholder {
    Hranice je schválně pod 390 px (iPhone), tam se podle návrhu
    popis a hodnota drží na jednom řádku. */
 @media (max-width: 360px) {
-
   .key-value {
     flex-direction: column;
     align-items: flex-start;
@@ -2804,7 +2786,6 @@ textarea::placeholder {
   .key-value dd {
     text-align: left;
   }
-
 }
 
 /* ---------- Responzivní zobrazení ---------- */
@@ -2812,16 +2793,13 @@ textarea::placeholder {
 /* Počet slotů v řadě se zmenšuje s oknem, ať zůstanou čitelně široké
    (desktop 7 jako v návrhu, mobil 3). */
 @media (max-width: 1150px) {
-
   .sports-ground-slots {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-
 }
 
 /* Tablet – užší obsah, souhrn se zalomí pod sebe */
 @media (max-width: 900px) {
-
   .sports-ground-slots {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -2836,12 +2814,10 @@ textarea::placeholder {
   .sports-ground-summary .sports-ground-btn-ghost {
     width: 100%;
   }
-
 }
 
 /* Mobil – vše pod sebou */
 @media (max-width: 650px) {
-
   .sports-ground-slots {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -2891,12 +2867,10 @@ textarea::placeholder {
   .sports-ground-modal-scrim {
     padding: var(--spacing-12);
   }
-
 }
 
 /* Úzký mobil – 3 sloty v řadě podle návrhu */
 @media (max-width: 550px) {
-
   .sports-ground-slots {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -2911,7 +2885,6 @@ textarea::placeholder {
   .sports-ground-callout {
     padding: var(--spacing-20) var(--spacing-16);
   }
-
 }
 
 /* ---------- Modál úpravy sportoviště (5.4) ---------- */
@@ -3359,7 +3332,7 @@ textarea::placeholder {
 /* Klik kamkoli do karty vede na detail sportoviště. Odkaz se roztáhne
    přes celou kartu, tlačítko nastavení pak leží nad ním (z-index). */
 .sg-list-name::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: var(--radius-card);
@@ -3393,7 +3366,6 @@ textarea::placeholder {
 /* ---------- Mobil ---------- */
 
 @media (max-width: 700px) {
-
   .sg-row {
     flex-direction: column;
     gap: var(--spacing-20);
@@ -3416,10 +3388,16 @@ textarea::placeholder {
     flex: 1 0 0;
     justify-content: flex-end;
   }
-
 }
 
-.sports-ground-saved{background:#211936;color:white;border-radius:14px;padding:14px 18px;margin-bottom:18px;font-size:13px}
+.sports-ground-saved {
+  background: #211936;
+  color: white;
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  font-size: 13px;
+}
 
 /* ==========================================
    TLAČÍTKA
@@ -3480,4 +3458,109 @@ textarea::placeholder {
 .ps-btn.disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.sidebar-toggle {
+  display: none;
+}
+
+.sidebar-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+@media (max-width: 800px) {
+  .operator-layout {
+    flex-direction: column;
+  }
+
+  .operator-layout .sidebar {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 10px 16px;
+    border-right: 0;
+    border-bottom: 1px solid #eee9f7;
+  }
+
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .sidebar .brand {
+    margin: 0;
+    padding: 0;
+  }
+
+  .sidebar .playspot-logo {
+    width: 132px;
+  }
+
+  .sidebar-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: #eee7ff;
+    color: #6231d4;
+  }
+
+  .sidebar-toggle-icon {
+    width: 20px;
+    height: 2px;
+    background: currentColor;
+    box-shadow:
+      0 -6px currentColor,
+      0 6px currentColor;
+  }
+
+  .sidebar:not(.sidebar-open) .sidebar-panel {
+    display: none;
+  }
+
+  .sidebar-panel .nav-link {
+    justify-content: flex-start;
+    font-size: 14px;
+  }
+
+  .sidebar-panel .nav-link svg {
+    display: none;
+  }
+
+  .sidebar-panel .nav-count {
+    display: grid;
+  }
+
+  .sidebar-panel {
+    padding-top: 10px;
+  }
+}
+
+@media (max-width: 550px) {
+  .ohp-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ohp-day-times {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .ohp-peak-days,
+  .ohp-footer > div {
+    flex-wrap: wrap;
+  }
+
+  .ohp-peak-days {
+    justify-content: flex-start;
+  }
 }
