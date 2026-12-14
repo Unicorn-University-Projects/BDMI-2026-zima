@@ -192,6 +192,41 @@ async function listActiveBySportsGroundListAndDateRange(sportsGroundIdList, date
   return rows.map(mapOccupiedSlot);
 }
 
+// Rezervace sportovišť v období ve všech stavech (Application Model,
+// Reservation.listBySportsGroundListAndDateRange) – podklad pro obsazenost areálu.
+// Vrací jen pole potřebná pro mřížku obsazenosti.
+function mapSlotReservation(row) {
+  return {
+    id: row.id,
+    sportsGroundId: row.sportsGroundId,
+    date: formatDate(row.date),
+    startTime: formatTime(row.startTime),
+    price: Number(row.price),
+    state: row.state,
+  };
+}
+
+async function listBySportsGroundListAndDateRange(sportsGroundIdList, dateFrom, dateTo) {
+  if (sportsGroundIdList.length === 0) return [];
+  if (useMemory) {
+    return [...memoryStore.state.reservations.values()]
+      .filter(
+        (item) =>
+          sportsGroundIdList.includes(item.sportsGroundId) && item.date >= dateFrom && item.date <= dateTo,
+      )
+      .map(mapSlotReservation);
+  }
+  const [rows] = await pool.execute(
+    `SELECT id, sportsGroundId, DATE_FORMAT(\`date\`, '%Y-%m-%d') AS \`date\`, startTime, price, state
+     FROM reservations
+     WHERE sportsGroundId IN (${placeholders(sportsGroundIdList)})
+       AND \`date\` BETWEEN ? AND ?
+     ORDER BY \`date\` ASC, startTime ASC`,
+    [...sportsGroundIdList, dateFrom, dateTo],
+  );
+  return rows.map(mapSlotReservation);
+}
+
 // Aktivní rezervace jednoho sportoviště pro jeden den (Application Model).
 async function listActiveBySportsGroundAndDate(sportsGroundId, date) {
   return listActiveBySportsGroundListAndDateRange([sportsGroundId], date, date);
@@ -349,6 +384,7 @@ export default {
   getActiveBySlot,
   listActiveBySportsGroundAndDate,
   listActiveBySportsGroundListAndDateRange,
+  listBySportsGroundListAndDateRange,
   listByAthlete,
   listByVenue,
   updateState,

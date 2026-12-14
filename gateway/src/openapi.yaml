@@ -666,10 +666,16 @@ paths:
   /booking/reservation/listByVenue:
     get:
       tags: [booking]
-      summary: Rezervace areálu provozovatele (US-09)
+      summary: Rezervace a obsazenost areálu provozovatele (US-09)
       description: |
         Rezervace všech sportovišť areálu, seřazené podle data a začátku. Volitelně
         filtr podle stavu a rozsahu dat. Přijímá i `POST` se stejnými poli v těle.
+
+        Když jsou zadané `dateFrom` i `dateTo` (období nejvýše 31 dní), vrátí navíc
+        `occupancy` – obsazenost sportovišť areálu po dnech a hodinových slotech.
+        Filtr `state` se na obsazenost nevztahuje: slot obsazují rezervace ve stavu
+        `created`, `confirmed` a `completed`. Pro delší nebo obrácené období se
+        `occupancy` nevrátí a přijde varování `reservation/listByVenue/occupancyRangeInvalid`.
       x-profiles: [Operator]
       parameters:
         - { in: query, name: venueId, required: true, schema: { type: string, format: uuid } }
@@ -695,6 +701,7 @@ paths:
                             athleteFirstName: { type: [string, "null"] }
                             athleteSurName: { type: [string, "null"] }
                             athletePhoneNumber: { type: [string, "null"] }
+                  occupancy: { $ref: "#/components/schemas/VenueOccupancy" }
                   warnings: { $ref: "#/components/schemas/Warnings" }
         "400": { $ref: "#/components/responses/ReservationInvalidDtoIn" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
@@ -1009,6 +1016,54 @@ components:
         cancelledAt: { type: [string, "null"], format: date-time, description: Čas zrušení nebo zamítnutí (US-05). }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: [string, "null"], format: date-time }
+    OccupancySummary:
+      type: object
+      description: Souhrn obsazenosti. Počítají se jen sloty v otevírací době.
+      properties:
+        slotCount: { type: integer, description: Počet slotů v otevírací době. }
+        occupiedCount: { type: integer, description: Sloty v otevírací době s rezervací (vytvořená, potvrzená, proběhlá). }
+        freeCount: { type: integer, description: Volné sloty, které ještě nezačaly. }
+        reservationCount: { type: integer, description: Všechny obsazující rezervace včetně těch mimo otevírací dobu. }
+        occupancyRate: { type: [number, "null"], minimum: 0, maximum: 1, description: "occupiedCount / slotCount na dvě desetinná místa; null bez slotů." }
+    OccupancySlot:
+      type: object
+      properties:
+        startTime: { type: string, example: "17:00" }
+        endTime: { type: string, example: "18:00" }
+        price: { type: number, description: Cena podle ceníku; u rezervovaného slotu cena z rezervace. }
+        isPeak: { type: boolean }
+        status: { type: string, enum: [free, past, created, confirmed, completed], description: "`past` = volný slot, který už začal; jinak stav rezervace." }
+        reservationId: { type: [string, "null"], format: uuid }
+        isOutsideOpeningHours: { type: boolean, description: Rezervace mimo aktuální otevírací dobu (po její změně). }
+    VenueOccupancy:
+      type: object
+      description: Obsazenost areálu, jen když jsou zadané `dateFrom` i `dateTo`.
+      properties:
+        dateFrom: { type: string, format: date }
+        dateTo: { type: string, format: date }
+        sportsGroundList:
+          type: array
+          description: Všechna sportoviště areálu včetně neaktivních, seřazená podle názvu.
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              status: { $ref: "#/components/schemas/SportsGroundStatus" }
+              dayList:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    date: { type: string, format: date }
+                    dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+                    isClosed: { type: boolean, description: Zavřeno nebo chybí ceník. }
+                    openFrom: { type: [string, "null"], example: "08:00" }
+                    openTo: { type: [string, "null"], example: "22:00" }
+                    slotList: { type: array, items: { $ref: "#/components/schemas/OccupancySlot" } }
+                    summary: { $ref: "#/components/schemas/OccupancySummary" }
+              summary: { $ref: "#/components/schemas/OccupancySummary" }
+        summary: { $ref: "#/components/schemas/OccupancySummary" }
     Rating:
       type: object
       properties:
