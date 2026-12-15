@@ -7,7 +7,7 @@ import AthleteTopBar from '../../components/athlete/AthleteTopBar';
 import Icon from '../../components/Icons';
 import CurrentUserProvider from '../../providers/CurrentUserProvider';
 import { formatPrice } from '../../utils/openingHours';
-import { addOneHour, formatSummaryDate, formatTimeRange, formatVenueAddress } from '../../utils/reservation';
+import { addOneHour, formatSummaryDate, formatTimeRanges, formatVenueAddress } from '../../utils/reservation';
 import { formatShortDate } from '../../utils/searchParams';
 import '../../styles/search.css';
 import '../../styles/my-reservations.css';
@@ -38,20 +38,24 @@ function reservationPlace({ venue, venueName, venueAddress }) {
     .filter(Boolean).join(' · ');
 }
 
-function reservationLabel({ state, rejectionReason }) {
-  if (state === 'cancelled' && rejectionReason) return 'Zamítnutá';
+function reservationLabel({ state, cancelledBy, rejectionReason }) {
+  if (state === 'cancelled') {
+    if (cancelledBy === 'operator_reject') return 'Zamítnutá';
+    if (cancelledBy == null && rejectionReason) return 'Zamítnutá';
+    return 'Zrušená';
+  }
   return stateLabels[state] ?? state;
 }
 
 function ReservationFacts({ reservation, fullDate = false }) {
-  const { date, startTime, price } = reservation;
+  const { date, startTime, startTimeList, price } = reservation;
   const shortDate = formatShortDate(date);
   const label = fullDate ? formatSummaryDate(date) : shortDate.charAt(0).toUpperCase() + shortDate.slice(1);
 
   return (
     <div className="my-reservations-facts">
       <span><Icon name="calendar" size={14} />{label}</span>
-      <span><Icon name="clock" size={14} />{formatTimeRange(startTime)}</span>
+      <span><Icon name="clock" size={14} />{formatTimeRanges(startTimeList, startTime)}</span>
       <span><Icon name="tag" size={14} />{formatPrice(price)}</span>
     </div>
   );
@@ -140,8 +144,9 @@ function ReservationDialog({ reservation, now, onCancelled, onClose }) {
 
   // Tlačítko nabídneme u čekající nebo potvrzené rezervace před začátkem.
   // Limit 24 hodin ověřuje backend.
+  const earliest = reservation.startTimeList?.[0] ?? reservation.startTime;
   const canCancel = ['created', 'confirmed'].includes(reservation.state) &&
-    timestamp(reservation.date, reservation.startTime) > now;
+    timestamp(reservation.date, earliest) > now;
   const tooLate = cancelError?.code === 'reservation/cancel/tooLate';
 
   useEffect(() => {
@@ -241,7 +246,7 @@ function ReservationDialog({ reservation, now, onCancelled, onClose }) {
         ) : (
           <div className="my-reservations-cancel-summary">
             <strong>{reservationName}</strong>
-            <div>{formatShortDate(reservation.date)} · {formatTimeRange(reservation.startTime)}</div>
+            <div>{formatShortDate(reservation.date)} · {formatTimeRanges(reservation.startTimeList, reservation.startTime)}</div>
           </div>
         )}
 
@@ -346,12 +351,15 @@ export default function MyReservations() {
     pragueDateTime.formatToParts(new Date()).map(({ type, value }) => [type, value])
   );
   const now = timestamp(`${year}-${month}-${day}`, `${hour}:${minute}`);
-  const visible = reservations?.filter(({ state, date, startTime }) => {
+  const visible = reservations?.filter(({ state, date, startTime, startTimeList }) => {
+    const last = startTimeList?.length ? startTimeList[startTimeList.length - 1] : startTime;
     const isHistory = state === 'cancelled' || state === 'completed' ||
-      timestamp(date, addOneHour(startTime)) <= now;
+      timestamp(date, addOneHour(last)) <= now;
     return history === isHistory;
   }).sort((a, b) => {
-    const order = timestamp(a.date, a.startTime).localeCompare(timestamp(b.date, b.startTime));
+    const aStart = a.startTimeList?.[0] ?? a.startTime;
+    const bStart = b.startTimeList?.[0] ?? b.startTime;
+    const order = timestamp(a.date, aStart).localeCompare(timestamp(b.date, bStart));
     return history ? -order : order;
   });
 
@@ -368,6 +376,7 @@ export default function MyReservations() {
         ...item,
         state: updated.state,
         rejectionReason: updated.rejectionReason ?? '',
+        cancelledBy: updated.cancelledBy ?? null,
         cancelledAt: updated.cancelledAt ?? null,
         updatedAt: updated.updatedAt
       };

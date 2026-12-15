@@ -67,6 +67,7 @@ function dateInPast(res, date, today) {
 export {
   trimDtoIn,
   normalizeText,
+  invalidFieldsFromErrors,
   invalidDtoIn,
   sportsGroundInvalidDtoIn,
   unauthenticated,

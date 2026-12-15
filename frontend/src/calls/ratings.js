@@ -20,6 +20,8 @@ function mapRating(rating) {
     id: rating.id,
     reservationId: rating.reservationId,
     sportsGroundId: rating.sportsGroundId,
+    athleteId: rating.athleteId ?? null,
+    isMine: Boolean(rating.isMine),
     stars: Number(rating.stars),
     comment: rating.comment ?? '',
     date: rating.date

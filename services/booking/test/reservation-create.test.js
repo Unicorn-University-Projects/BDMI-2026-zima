@@ -29,9 +29,11 @@ const activeSportsGround = {
   })),
 };
 
+const originalGetConnection = pool.getConnection;
 const originalExecute = pool.execute;
 
 after(async () => {
+  pool.getConnection = originalGetConnection;
   pool.execute = originalExecute;
   await pool.end();
 });
@@ -43,14 +45,22 @@ function mysqlError(code, errno, sqlMessage) {
 const activeSlotDuplicate = mysqlError(
   "ER_DUP_ENTRY",
   1062,
-  "Duplicate entry 'd0000000-0000-4000-8000-000000000100-2099-06-05-18:00:00-1' for key 'reservations.uq_reservations_active_slot'",
+  "Duplicate entry 'd0000000-0000-4000-8000-000000000100-2099-06-05-18:00-1' for key 'reservation_slots.uq_reservation_slots_active'",
 );
 
 function failInsertWith(error) {
-  pool.execute = async (sql) => {
-    if (sql.trim().startsWith("INSERT INTO reservations")) throw error;
-    throw new Error(`Unexpected query: ${sql}`);
-  };
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql) => {
+      if (String(sql).includes("INSERT INTO reservations") || String(sql).includes("INSERT INTO reservation_slots")) {
+        throw error;
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+  });
 }
 
 function newReservation() {

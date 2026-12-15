@@ -114,7 +114,7 @@ export default function ReservationSummary() {
       <ReservationProvider
         sportsGroundId={searchParams.get('sportoviste') ?? ''}
         date={searchParams.get('datum') ?? ''}
-        startTime={searchParams.get('cas') ?? ''}
+        startTimeList={searchParams.get('cas') ?? ''}
       >
         <ReservationSummaryContent />
       </ReservationProvider>

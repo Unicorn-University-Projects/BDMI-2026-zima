@@ -95,6 +95,47 @@ export function formatTimeRange(startTime) {
   return startTime ? `${startTime}–${addOneHour(startTime)}` : '';
 }
 
+// Jeden nebo více slotů: souvislé spojí ("10:00–12:00"), jinak vypíše po čárkách.
+export function formatTimeRanges(startTimeList, startTime) {
+  const list = (Array.isArray(startTimeList) && startTimeList.length > 0
+    ? startTimeList
+    : startTime
+      ? [startTime]
+      : []
+  ).slice().sort();
+  if (list.length === 0) return '';
+
+  const ranges = [];
+  let from = list[0];
+  let to = addOneHour(list[0]);
+  for (let i = 1; i < list.length; i += 1) {
+    if (list[i] === to) {
+      to = addOneHour(list[i]);
+    } else {
+      ranges.push(`${from}–${to}`);
+      from = list[i];
+      to = addOneHour(list[i]);
+    }
+  }
+  ranges.push(`${from}–${to}`);
+  return ranges.join(', ');
+}
+
+export function resolveSlotsPrice(priceList, dayOfWeek, startTimeList) {
+  const list = Array.isArray(startTimeList) ? startTimeList : [];
+  if (list.length === 0 || !priceList) return { price: null, isPeak: false, slotList: [] };
+
+  let price = 0;
+  let isPeak = false;
+  const slotList = list.map(startTime => {
+    const slot = resolveSlotPrice(priceList, dayOfWeek, startTime);
+    price += slot.price ?? 0;
+    if (slot.isPeak) isPeak = true;
+    return { startTime, endTime: addOneHour(startTime), ...slot };
+  });
+  return { price, isPeak, slotList };
+}
+
 // Zrušit jde nejpozději 24 hodin před začátkem – věta v informačním bloku
 // říká konkrétní termín, ať si to uživatel nemusí počítat.
 // Čeština: po předložce „do“ je 2. pád, ten mění jen středu, čtvrtek,

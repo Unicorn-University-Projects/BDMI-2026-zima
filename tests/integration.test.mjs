@@ -116,6 +116,7 @@ before(async () => {
     GATEWAY_INTERNAL_SECRET: gatewaySecret,
     REVIEW_MEMORY_DB: "1",
     BOOKING_URL: `http://127.0.0.1:${ports.booking}`,
+    VENUE_URL: `http://127.0.0.1:${ports.venue}`,
   });
   startService("audit", ports.audit, { SYSTEM_KEY: systemKey });
 

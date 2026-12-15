@@ -1,8 +1,9 @@
 import pool, { useMemory } from "../db.js";
 import memoryStore from "./memory-store.js";
-import { getPragueDateTime, hasSlotEnded } from "../utils/slot.js";
+import { addOneHour, getPragueDateTime, hasSlotEnded } from "../utils/slot.js";
+
 const ACTIVE_STATES = ["created", "confirmed"];
-const ACTIVE_SLOT_INDEX = "uq_reservations_active_slot";
+const ACTIVE_SLOT_INDEX = "uq_reservation_slots_active";
 
 class SlotTakenError extends Error {
   constructor({ sportsGroundId, date, startTime }) {
@@ -43,26 +44,56 @@ function formatDateTime(value) {
   return text;
 }
 
-function mapReservation(row) {
+function normalizeStartTimeList(startTimeList, startTime) {
+  const list = (Array.isArray(startTimeList) && startTimeList.length > 0
+    ? startTimeList
+    : startTime
+      ? [startTime]
+      : []
+  ).map(formatTime).filter(Boolean);
+  return [...new Set(list)].sort();
+}
+
+function mapReservation(row, slotRows = null) {
   if (!row) return null;
+  const slots =
+    slotRows ??
+    (Array.isArray(row.slotList)
+      ? row.slotList
+      : row.startTimeList
+        ? normalizeStartTimeList(row.startTimeList, row.startTime).map((startTime) => ({
+            startTime,
+            price: Number(row.price),
+          }))
+        : [{ startTime: formatTime(row.startTime), price: Number(row.price) }]);
+  const startTimeList = slots.map((slot) => formatTime(slot.startTime));
+  const lastStart = startTimeList[startTimeList.length - 1];
   return {
     id: row.id,
     sportsGroundId: row.sportsGroundId,
     athleteId: row.athleteId,
     date: formatDate(row.date),
-    startTime: formatTime(row.startTime),
+    startTime: startTimeList[0],
+    startTimeList,
+    endTime: addOneHour(lastStart),
     price: Number(row.price),
+    slotList: slots.map((slot) => ({
+      startTime: formatTime(slot.startTime),
+      endTime: addOneHour(formatTime(slot.startTime)),
+      price: Number(slot.price),
+    })),
     state: row.state,
     note: row.note ?? null,
     rejectionReason: row.rejectionReason ?? null,
+    cancelledBy: row.cancelledBy ?? null,
     cancelledAt: formatDateTime(row.cancelledAt),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt ?? null,
   };
 }
 
-function mapReservationWithDetails(row) {
-  const reservation = mapReservation(row);
+function mapReservationWithDetails(row, slotRows = null) {
+  const reservation = mapReservation(row, slotRows);
   if (!reservation) return null;
   return {
     ...reservation,
@@ -73,20 +104,70 @@ function mapReservationWithDetails(row) {
   };
 }
 
+function memorySlots(item) {
+  if (Array.isArray(item.slotList) && item.slotList.length > 0) return item.slotList;
+  const startTimeList = normalizeStartTimeList(item.startTimeList, item.startTime);
+  const priceEach =
+    startTimeList.length > 0 ? Number(item.price) / startTimeList.length : Number(item.price);
+  return startTimeList.map((startTime) => ({
+    startTime,
+    price: item.slotPrices?.[startTime] ?? priceEach,
+  }));
+}
+
 function findActiveInMemory(sportsGroundId, date, startTime) {
-  return [...memoryStore.state.reservations.values()].find(
-    (item) =>
-      item.sportsGroundId === sportsGroundId &&
-      item.date === date &&
-      item.startTime === startTime &&
-      ACTIVE_STATES.includes(item.state),
+  return [...memoryStore.state.reservations.values()].find((item) => {
+    if (item.sportsGroundId !== sportsGroundId || item.date !== date) return false;
+    if (!ACTIVE_STATES.includes(item.state)) return false;
+    return memorySlots(item).some((slot) => slot.startTime === startTime);
+  });
+}
+
+async function loadSlotsByReservationIds(ids) {
+  if (ids.length === 0) return new Map();
+  const [rows] = await pool.execute(
+    `SELECT reservationId, startTime, price
+     FROM reservation_slots
+     WHERE reservationId IN (${placeholders(ids)})
+     ORDER BY startTime ASC`,
+    ids,
   );
+  const map = new Map();
+  for (const row of rows) {
+    if (!map.has(row.reservationId)) map.set(row.reservationId, []);
+    map.get(row.reservationId).push({
+      startTime: formatTime(row.startTime),
+      price: Number(row.price),
+    });
+  }
+  return map;
 }
 
 async function create(reservation) {
+  const startTimeList = normalizeStartTimeList(reservation.startTimeList, reservation.startTime);
+  const slotList =
+    Array.isArray(reservation.slotList) && reservation.slotList.length > 0
+      ? reservation.slotList.map((slot) => ({
+          startTime: formatTime(slot.startTime),
+          price: Number(slot.price),
+        }))
+      : startTimeList.map((startTime) => ({
+          startTime,
+          price: Number(reservation.price) / startTimeList.length,
+        }));
+  const earliest = slotList[0].startTime;
+  const totalPrice = slotList.reduce((sum, slot) => sum + Number(slot.price), 0);
+  const activeSlot = 1;
+
   if (useMemory) {
-    if (findActiveInMemory(reservation.sportsGroundId, reservation.date, reservation.startTime)) {
-      throw new SlotTakenError(reservation);
+    for (const slot of slotList) {
+      if (findActiveInMemory(reservation.sportsGroundId, reservation.date, slot.startTime)) {
+        throw new SlotTakenError({
+          sportsGroundId: reservation.sportsGroundId,
+          date: reservation.date,
+          startTime: slot.startTime,
+        });
+      }
     }
     const now = new Date().toISOString();
     const row = {
@@ -94,71 +175,107 @@ async function create(reservation) {
       sportsGroundId: reservation.sportsGroundId,
       athleteId: reservation.athleteId,
       date: reservation.date,
-      startTime: reservation.startTime,
-      price: reservation.price,
+      startTime: earliest,
+      startTimeList: slotList.map((slot) => slot.startTime),
+      slotList,
+      slotPrices: Object.fromEntries(slotList.map((slot) => [slot.startTime, slot.price])),
+      price: totalPrice,
       state: "created",
       note: reservation.note ?? null,
       rejectionReason: null,
+      cancelledBy: null,
       cancelledAt: null,
       createdAt: now,
       updatedAt: null,
     };
     memoryStore.state.reservations.set(row.id, row);
-    return mapReservation(row);
+    return mapReservation(row, slotList);
   }
 
+  const connection = await pool.getConnection();
   try {
-    await pool.execute(
+    await connection.beginTransaction();
+    await connection.execute(
       `INSERT INTO reservations
-        (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason, cancelledAt)
-       VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL, NULL)`,
+        (id, sportsGroundId, athleteId, date, startTime, price, state, note, rejectionReason, cancelledBy, cancelledAt)
+       VALUES (?, ?, ?, ?, ?, ?, 'created', ?, NULL, NULL, NULL)`,
       [
         reservation.id,
         reservation.sportsGroundId,
         reservation.athleteId,
         reservation.date,
-        reservation.startTime,
-        reservation.price,
+        earliest,
+        totalPrice,
         reservation.note ?? null,
       ],
     );
+    for (const slot of slotList) {
+      await connection.execute(
+        `INSERT INTO reservation_slots
+          (reservationId, sportsGroundId, date, startTime, price, activeSlot)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          reservation.id,
+          reservation.sportsGroundId,
+          reservation.date,
+          slot.startTime,
+          slot.price,
+          activeSlot,
+        ],
+      );
+    }
+    await connection.commit();
   } catch (error) {
+    await connection.rollback();
     if (isActiveSlotConflict(error)) {
-      throw new SlotTakenError(reservation);
+      const match = String(error.sqlMessage ?? "").match(/'(\d{2}:\d{2})/);
+      throw new SlotTakenError({
+        sportsGroundId: reservation.sportsGroundId,
+        date: reservation.date,
+        startTime: match?.[1] ?? slotList[0].startTime,
+      });
     }
     throw error;
+  } finally {
+    connection.release();
   }
   return get(reservation.id);
 }
 
 async function get(id) {
   if (useMemory) {
-    return mapReservation(memoryStore.state.reservations.get(id));
+    const row = memoryStore.state.reservations.get(id);
+    return row ? mapReservation(row, memorySlots(row)) : null;
   }
   const [rows] = await pool.execute("SELECT * FROM reservations WHERE id = ?", [id]);
-  return mapReservation(rows[0]);
+  if (!rows[0]) return null;
+  const slots = await loadSlotsByReservationIds([id]);
+  return mapReservation(rows[0], slots.get(id) ?? [{ startTime: formatTime(rows[0].startTime), price: Number(rows[0].price) }]);
 }
 
 async function getActiveBySlot(sportsGroundId, date, startTime) {
   if (useMemory) {
-    return mapReservation(findActiveInMemory(sportsGroundId, date, startTime));
+    const row = findActiveInMemory(sportsGroundId, date, startTime);
+    return row ? mapReservation(row, memorySlots(row)) : null;
   }
 
   const [rows] = await pool.execute(
-    `SELECT * FROM reservations
-     WHERE sportsGroundId = ? AND date = ? AND startTime = ?
-       AND state IN ('created', 'confirmed')
+    `SELECT r.*
+     FROM reservation_slots s
+     JOIN reservations r ON r.id = s.reservationId
+     WHERE s.sportsGroundId = ? AND s.date = ? AND s.startTime = ?
+       AND s.activeSlot = 1
      LIMIT 1`,
     [sportsGroundId, date, startTime],
   );
-  return mapReservation(rows[0]);
+  if (!rows[0]) return null;
+  return get(rows[0].id);
 }
 
 function placeholders(list) {
   return list.map(() => "?").join(", ");
 }
 
-// Obsazený slot pro generování slotů: jen sportoviště, den a začátek.
 function mapOccupiedSlot(row) {
   return {
     sportsGroundId: row.sportsGroundId,
@@ -167,34 +284,35 @@ function mapOccupiedSlot(row) {
   };
 }
 
-// Aktivní rezervace více sportovišť v rozmezí dnů (dateFrom i dateTo včetně).
 async function listActiveBySportsGroundListAndDateRange(sportsGroundIdList, dateFrom, dateTo) {
   if (sportsGroundIdList.length === 0) return [];
   if (useMemory) {
-    return [...memoryStore.state.reservations.values()]
-      .filter(
-        (item) =>
-          sportsGroundIdList.includes(item.sportsGroundId) &&
-          item.date >= dateFrom &&
-          item.date <= dateTo &&
-          ACTIVE_STATES.includes(item.state),
-      )
-      .map(mapOccupiedSlot);
+    const result = [];
+    for (const item of memoryStore.state.reservations.values()) {
+      if (!sportsGroundIdList.includes(item.sportsGroundId)) continue;
+      if (item.date < dateFrom || item.date > dateTo) continue;
+      if (!ACTIVE_STATES.includes(item.state)) continue;
+      for (const slot of memorySlots(item)) {
+        result.push({
+          sportsGroundId: item.sportsGroundId,
+          date: item.date,
+          startTime: slot.startTime,
+        });
+      }
+    }
+    return result;
   }
   const [rows] = await pool.execute(
     `SELECT sportsGroundId, DATE_FORMAT(\`date\`, '%Y-%m-%d') AS \`date\`, startTime
-     FROM reservations
+     FROM reservation_slots
      WHERE sportsGroundId IN (${placeholders(sportsGroundIdList)})
        AND \`date\` BETWEEN ? AND ?
-       AND state IN ('created', 'confirmed')`,
+       AND activeSlot = 1`,
     [...sportsGroundIdList, dateFrom, dateTo],
   );
   return rows.map(mapOccupiedSlot);
 }
 
-// Rezervace sportovišť v období ve všech stavech (Application Model,
-// Reservation.listBySportsGroundListAndDateRange) – podklad pro obsazenost areálu.
-// Vrací jen pole potřebná pro mřížku obsazenosti.
 function mapSlotReservation(row) {
   return {
     id: row.id,
@@ -209,30 +327,51 @@ function mapSlotReservation(row) {
 async function listBySportsGroundListAndDateRange(sportsGroundIdList, dateFrom, dateTo) {
   if (sportsGroundIdList.length === 0) return [];
   if (useMemory) {
-    return [...memoryStore.state.reservations.values()]
-      .filter(
-        (item) =>
-          sportsGroundIdList.includes(item.sportsGroundId) && item.date >= dateFrom && item.date <= dateTo,
-      )
-      .map(mapSlotReservation);
+    const result = [];
+    for (const item of memoryStore.state.reservations.values()) {
+      if (!sportsGroundIdList.includes(item.sportsGroundId)) continue;
+      if (item.date < dateFrom || item.date > dateTo) continue;
+      for (const slot of memorySlots(item)) {
+        result.push({
+          id: item.id,
+          sportsGroundId: item.sportsGroundId,
+          date: item.date,
+          startTime: slot.startTime,
+          price: Number(slot.price),
+          state: item.state,
+        });
+      }
+    }
+    return result.sort(
+      (a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
+    );
   }
   const [rows] = await pool.execute(
-    `SELECT id, sportsGroundId, DATE_FORMAT(\`date\`, '%Y-%m-%d') AS \`date\`, startTime, price, state
-     FROM reservations
-     WHERE sportsGroundId IN (${placeholders(sportsGroundIdList)})
-       AND \`date\` BETWEEN ? AND ?
-     ORDER BY \`date\` ASC, startTime ASC`,
+    `SELECT r.id, s.sportsGroundId, DATE_FORMAT(s.\`date\`, '%Y-%m-%d') AS \`date\`,
+            s.startTime, s.price, r.state
+     FROM reservation_slots s
+     JOIN reservations r ON r.id = s.reservationId
+     WHERE s.sportsGroundId IN (${placeholders(sportsGroundIdList)})
+       AND s.\`date\` BETWEEN ? AND ?
+     ORDER BY s.\`date\` ASC, s.startTime ASC`,
     [...sportsGroundIdList, dateFrom, dateTo],
   );
   return rows.map(mapSlotReservation);
 }
 
-// Aktivní rezervace jednoho sportoviště pro jeden den (Application Model).
 async function listActiveBySportsGroundAndDate(sportsGroundId, date) {
   return listActiveBySportsGroundListAndDateRange([sportsGroundId], date, date);
 }
 
-async function updateState(id, expectedState, newState, rejectionReason) {
+async function syncSlotActiveFlags(id, state, connection = pool) {
+  const activeSlot = ACTIVE_STATES.includes(state) ? 1 : null;
+  await connection.execute(
+    `UPDATE reservation_slots SET activeSlot = ? WHERE reservationId = ?`,
+    [activeSlot, id],
+  );
+}
+
+async function updateState(id, expectedState, newState, rejectionReason, cancelledBy) {
   const nowIso = new Date().toISOString();
   const setCancelledAt = newState === "cancelled";
 
@@ -243,32 +382,53 @@ async function updateState(id, expectedState, newState, rejectionReason) {
     if (rejectionReason !== undefined) {
       row.rejectionReason = rejectionReason;
     }
+    if (cancelledBy !== undefined) {
+      row.cancelledBy = cancelledBy;
+    }
     if (setCancelledAt) {
       row.cancelledAt = nowIso;
     }
     row.updatedAt = nowIso;
-    return mapReservation(row);
+    return mapReservation(row, memorySlots(row));
   }
 
-  const params = [newState];
-  let extraSql = "";
-  if (rejectionReason !== undefined) {
-    extraSql += ", rejectionReason = ?";
-    params.push(rejectionReason);
-  }
-  if (setCancelledAt) {
-    extraSql += ", cancelledAt = ?";
-    params.push(nowIso.slice(0, 19).replace("T", " "));
-  }
-  params.push(id, expectedState);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const params = [newState];
+    let extraSql = "";
+    if (rejectionReason !== undefined) {
+      extraSql += ", rejectionReason = ?";
+      params.push(rejectionReason);
+    }
+    if (cancelledBy !== undefined) {
+      extraSql += ", cancelledBy = ?";
+      params.push(cancelledBy);
+    }
+    if (setCancelledAt) {
+      extraSql += ", cancelledAt = ?";
+      params.push(nowIso.slice(0, 19).replace("T", " "));
+    }
+    params.push(id, expectedState);
 
-  const [result] = await pool.execute(
-    `UPDATE reservations
-     SET state = ?${extraSql}
-     WHERE id = ? AND state = ?`,
-    params,
-  );
-  if (result.affectedRows === 0) return null;
+    const [result] = await connection.execute(
+      `UPDATE reservations
+       SET state = ?${extraSql}
+       WHERE id = ? AND state = ?`,
+      params,
+    );
+    if (result.affectedRows === 0) {
+      await connection.rollback();
+      return null;
+    }
+    await syncSlotActiveFlags(id, newState, connection);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
   return get(id);
 }
 
@@ -276,7 +436,7 @@ async function listByAthlete(athleteId) {
   if (useMemory) {
     return [...memoryStore.state.reservations.values()]
       .filter((item) => item.athleteId === athleteId)
-      .map(mapReservation)
+      .map((item) => mapReservation(item, memorySlots(item)))
       .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
   }
 
@@ -286,7 +446,13 @@ async function listByAthlete(athleteId) {
      ORDER BY \`date\` ASC, startTime ASC`,
     [athleteId],
   );
-  return rows.map(mapReservation);
+  const slots = await loadSlotsByReservationIds(rows.map((row) => row.id));
+  return rows.map((row) =>
+    mapReservation(
+      row,
+      slots.get(row.id) ?? [{ startTime: formatTime(row.startTime), price: Number(row.price) }],
+    ),
+  );
 }
 
 async function listByVenue(venueId, { state, dateFrom, dateTo } = {}, requestContext = {}) {
@@ -309,10 +475,13 @@ async function listByVenue(venueId, { state, dateFrom, dateTo } = {}, requestCon
       }
       if (!ground || ground.venueId !== venueId) continue;
       itemList.push(
-        mapReservationWithDetails({
-          ...item,
-          sportsGroundName: ground.name ?? null,
-        }),
+        mapReservationWithDetails(
+          {
+            ...item,
+            sportsGroundName: ground.name ?? null,
+          },
+          memorySlots(item),
+        ),
       );
     }
     return itemList.sort(
@@ -348,14 +517,23 @@ async function listByVenue(venueId, { state, dateFrom, dateTo } = {}, requestCon
      ORDER BY r.\`date\` ASC, r.startTime ASC`,
     params,
   );
-  return rows.map(mapReservationWithDetails);
+  const slots = await loadSlotsByReservationIds(rows.map((row) => row.id));
+  return rows.map((row) =>
+    mapReservationWithDetails(
+      row,
+      slots.get(row.id) ?? [{ startTime: formatTime(row.startTime), price: Number(row.price) }],
+    ),
+  );
 }
 
 async function updateStateToCompleted(now) {
   if (useMemory) {
     let completedCount = 0;
     for (const item of memoryStore.state.reservations.values()) {
-      if (item.state === "confirmed" && hasSlotEnded(item.date, item.startTime, now)) {
+      if (item.state !== "confirmed") continue;
+      const slots = memorySlots(item);
+      const lastStart = slots[slots.length - 1]?.startTime ?? item.startTime;
+      if (hasSlotEnded(item.date, lastStart, now)) {
         item.state = "completed";
         item.updatedAt = new Date().toISOString();
         completedCount += 1;
@@ -365,18 +543,39 @@ async function updateStateToCompleted(now) {
   }
 
   const { date, time } = getPragueDateTime(now);
-  const [result] = await pool.execute(
-    `UPDATE reservations
-     SET state = 'completed'
-     WHERE state = 'confirmed'
-       AND \`date\` <= ?
-       AND TIMESTAMP(\`date\`, startTime) + INTERVAL 1 HOUR <= TIMESTAMP(?, ?)`,
-    [date, date, time],
-  );
-  return result.affectedRows;
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      `SELECT r.id
+       FROM reservations r
+       JOIN (
+         SELECT reservationId, MAX(startTime) AS lastStart
+         FROM reservation_slots
+         GROUP BY reservationId
+       ) s ON s.reservationId = r.id
+       WHERE r.state = 'confirmed'
+         AND r.\`date\` <= ?
+         AND TIMESTAMP(r.\`date\`, s.lastStart) + INTERVAL 1 HOUR <= TIMESTAMP(?, ?)`,
+      [date, date, time],
+    );
+    for (const row of rows) {
+      await connection.execute(`UPDATE reservations SET state = 'completed' WHERE id = ? AND state = 'confirmed'`, [
+        row.id,
+      ]);
+      await syncSlotActiveFlags(row.id, "completed", connection);
+    }
+    await connection.commit();
+    return rows.length;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
-export { SlotTakenError };
+export { SlotTakenError, normalizeStartTimeList };
 
 export default {
   create,

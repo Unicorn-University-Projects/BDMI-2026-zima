@@ -1,4 +1,5 @@
 import express from "express";
+import { errorHandler, notFoundHandler } from "./middleware/error-handlers.js";
 import userController from "./controllers/user-controller.js";
 
 export const SERVICE_NAME = "auth";
@@ -12,5 +13,8 @@ app.get("/health", (req, res) => {
 });
 
 app.use("/user", userController);
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;

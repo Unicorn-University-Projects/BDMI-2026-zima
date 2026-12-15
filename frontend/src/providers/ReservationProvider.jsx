@@ -6,11 +6,11 @@ import { getSportsGround, getVenue } from '../calls/venues';
 import {
   dayOfWeekFromIsoDate,
   formatSummaryDate,
-  formatTimeRange,
+  formatTimeRanges,
   formatVenueAddress,
   isSlotInPast,
   isWithinOpeningHours,
-  resolveSlotPrice
+  resolveSlotsPrice
 } from '../utils/reservation';
 
 // ==========================================
@@ -27,8 +27,6 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const START_TIME_PATTERN = /^([01]\d|2[0-3]):00$/;
 
-// Chybové kódy backendu přeložené do věty, která uživateli něco řekne.
-// slotUnavailable tu není schválně – na ten se otevírá dialog 1.4-E.
 const ERROR_MESSAGES = {
   'reservation/create/slotInPast': 'Tenhle termín už začal. Vyber jiný.',
   'reservation/create/outsideOpeningHours':
@@ -49,11 +47,20 @@ export function useReservation() {
   return context;
 }
 
-export default function ReservationProvider({ sportsGroundId, date, startTime, children }) {
+function parseStartTimeList(value) {
+  if (Array.isArray(value)) {
+    return value.filter((item) => START_TIME_PATTERN.test(item)).sort();
+  }
+  if (typeof value !== 'string' || !value.trim()) return [];
+  return [...new Set(value.split(',').map((item) => item.trim()).filter((item) => START_TIME_PATTERN.test(item)))].sort();
+}
+
+export default function ReservationProvider({ sportsGroundId, date, startTime, startTimeList, children }) {
+  const times = parseStartTimeList(startTimeList ?? startTime);
   const paramsValid =
     UUID_PATTERN.test(sportsGroundId ?? '') &&
     DATE_PATTERN.test(date ?? '') &&
-    START_TIME_PATTERN.test(startTime ?? '');
+    times.length > 0;
 
   const [sportsGround, setSportsGround] = useState(null);
   const [venue, setVenue] = useState(null);
@@ -77,7 +84,6 @@ export default function ReservationProvider({ sportsGroundId, date, startTime, c
     setLoading(true);
     setLoadError('');
 
-    // Areál se dotahuje až podle venueId ze sportoviště, proto dva kroky.
     getSportsGround(sportsGroundId)
       .then(async loaded => {
         const parent = loaded.venueId ? await getVenue(loaded.venueId) : null;
@@ -109,7 +115,14 @@ export default function ReservationProvider({ sportsGroundId, date, startTime, c
     setSubmitError('');
 
     try {
-      setReservation(await createReservation({ sportsGroundId, date, startTime, note }));
+      setReservation(
+        await createReservation({
+          sportsGroundId,
+          date,
+          startTimeList: times,
+          note
+        })
+      );
     } catch (e) {
       if (e.code === 'reservation/create/slotUnavailable') {
         setSlotTaken(true);
@@ -122,17 +135,16 @@ export default function ReservationProvider({ sportsGroundId, date, startTime, c
   }
 
   const value = useMemo(() => {
-    // Cena se počítá stejně jako na backendu, ať souhrn nelže.
     const dayOfWeek = paramsValid ? dayOfWeekFromIsoDate(date) : null;
     const { price, isPeak } = sportsGround
-      ? resolveSlotPrice(sportsGround.priceList, dayOfWeek, startTime)
+      ? resolveSlotsPrice(sportsGround.priceList, dayOfWeek, times)
       : { price: null, isPeak: false };
 
-    const inPast = paramsValid && isSlotInPast(date, startTime);
+    const inPast = paramsValid && times.some((time) => isSlotInPast(date, time));
     const open =
-      Boolean(sportsGround) && isWithinOpeningHours(sportsGround.openingHours, dayOfWeek, startTime);
+      Boolean(sportsGround) &&
+      times.every((time) => isWithinOpeningHours(sportsGround.openingHours, dayOfWeek, time));
 
-    // Co by backend stejně odmítl, nemá smysl posílat.
     let blockingMessage = '';
     if (sportsGround) {
       if (inPast) blockingMessage = 'Tenhle termín už začal. Vyber jiný.';
@@ -142,7 +154,8 @@ export default function ReservationProvider({ sportsGroundId, date, startTime, c
 
     return {
       date,
-      startTime,
+      startTime: times[0] ?? '',
+      startTimeList: times,
       sportsGround,
       venue,
       address: formatVenueAddress(venue),
@@ -151,7 +164,7 @@ export default function ReservationProvider({ sportsGroundId, date, startTime, c
       price,
       isPeak,
       blockingMessage,
-      slotLabel: paramsValid ? `${formatSummaryDate(date)} ${formatTimeRange(startTime)}` : '',
+      slotLabel: paramsValid ? `${formatSummaryDate(date)} ${formatTimeRanges(times)}` : '',
       note,
       setNote,
       submitting,
@@ -163,7 +176,7 @@ export default function ReservationProvider({ sportsGroundId, date, startTime, c
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    paramsValid, date, startTime, sportsGround, venue, loading, loadError,
+    paramsValid, date, times.join(','), sportsGround, venue, loading, loadError,
     note, submitting, submitError, reservation, slotTaken
   ]);
 

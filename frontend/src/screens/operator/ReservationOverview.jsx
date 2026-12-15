@@ -68,7 +68,6 @@ export default function ReservationOverview() {
   const [reloadKey, setReloadKey] = useState(0);
 
   const [toast, setToast] = useState('');
-  const [rejectedIds, setRejectedIds] = useState(() => new Set());
 
   // Neplatný token -> zpátky na přihlášení
   const handleAuthError = useCallback(
@@ -141,9 +140,6 @@ export default function ReservationOverview() {
     if (!flash) return;
 
     setToast(flashText(flash));
-    if (flash.kind === 'rejected' && flash.reservationId) {
-      setRejectedIds(previous => new Set(previous).add(flash.reservationId));
-    }
 
     // Stav cesty přežívá obnovení stránky, hláška se proto ukáže jen jednou.
     navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
@@ -159,12 +155,20 @@ export default function ReservationOverview() {
   const closeToast = useCallback(() => setToast(''), []);
 
   // ---------- Odvozená data ----------
+  // Zamítnutá = operator_reject; bez cancelledBy fallback na rejectionReason (starší data).
+  function isRejected(item) {
+    if (item.state !== 'cancelled') return false;
+    if (item.cancelledBy === 'operator_reject') return true;
+    if (item.cancelledBy == null && item.rejectionReason) return true;
+    return false;
+  }
+
   const { sportsGrounds, week, pending } = data;
   const dayReservations = week.filter(item => item.date === day);
   const confirmed = dayReservations.filter(item => item.state === 'confirmed');
   const completed = dayReservations.filter(item => item.state === 'completed');
-  const rejected = dayReservations.filter(item => item.state === 'cancelled' && rejectedIds.has(item.id));
-  const cancelled = dayReservations.filter(item => item.state === 'cancelled' && !rejectedIds.has(item.id));
+  const rejected = dayReservations.filter(isRejected);
+  const cancelled = dayReservations.filter(item => item.state === 'cancelled' && !isRejected(item));
 
   const hours = useMemo(() => gridHours(sportsGrounds, day, week), [sportsGrounds, day, week]);
 

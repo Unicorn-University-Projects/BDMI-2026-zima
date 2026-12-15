@@ -95,7 +95,7 @@ function RatingsContent() {
 
           <div className="rating-list">
             {data.itemList.map(item => {
-              const mine = user?.id && item.athleteId === user.id;
+              const mine = Boolean(item.isMine) || Boolean(user?.id && item.athleteId === user.id);
 
               return (
                 <ReviewCard

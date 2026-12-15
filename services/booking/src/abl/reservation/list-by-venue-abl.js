@@ -6,7 +6,12 @@ import venueDao from "../../dao/venue-dao.js";
 import clock from "../../utils/clock.js";
 import { buildOccupancy, countDays, MAX_OCCUPANCY_DAY_COUNT } from "../../utils/occupancy.js";
 import { getPragueNow } from "../../utils/slots.js";
-import { forbidden, invalidDtoIn, trimDtoIn, unauthenticated } from "../../utils/validation.js";
+import {
+  forbidden,
+  invalidFieldsFromErrors,
+  trimDtoIn,
+  unauthenticated,
+} from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
 addFormats(ajv);
@@ -57,7 +62,19 @@ async function listByVenueAbl(req, res) {
 
     const dtoIn = readDtoIn(req);
     if (!validate(dtoIn)) {
-      return res.status(400).json(invalidDtoIn(validate.errors));
+      return res.status(400).json({
+        code: "reservation/listByVenue/invalidDtoIn",
+        message: "Vstupní data nejsou validní.",
+        params: { invalidFields: invalidFieldsFromErrors(validate.errors) },
+      });
+    }
+
+    if (dtoIn.dateFrom && dtoIn.dateTo && dtoIn.dateFrom > dtoIn.dateTo) {
+      return res.status(400).json({
+        code: "reservation/listByVenue/invalidDtoIn",
+        message: "Datum dateFrom nesmí být po dateTo.",
+        params: { invalidFields: ["dateTo"], dateFrom: dtoIn.dateFrom, dateTo: dtoIn.dateTo },
+      });
     }
 
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));

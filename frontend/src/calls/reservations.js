@@ -11,15 +11,23 @@ import { listVenues } from './venues';
 // až budou obrazovky 2.x.
 
 function mapReservation(reservation) {
+  const startTimeList =
+    Array.isArray(reservation.startTimeList) && reservation.startTimeList.length > 0
+      ? reservation.startTimeList
+      : reservation.startTime
+        ? [reservation.startTime]
+        : [];
   return {
     id: reservation.id,
     sportsGroundId: reservation.sportsGroundId,
     athleteId: reservation.athleteId,
     date: reservation.date,
-    startTime: reservation.startTime,
+    startTime: reservation.startTime ?? startTimeList[0] ?? null,
+    startTimeList,
     endTime: reservation.endTime,
     price: reservation.price == null ? null : Number(reservation.price),
     isPeak: Boolean(reservation.isPeak),
+    slotList: Array.isArray(reservation.slotList) ? reservation.slotList : null,
     note: reservation.note ?? '',
     state: reservation.state,
     createdAt: reservation.createdAt,
@@ -29,14 +37,20 @@ function mapReservation(reservation) {
 
 // Vytvoří rezervaci. Při obsazeném termínu vyhodí chybu s kódem
 // reservation/create/slotUnavailable (HTTP 409) – obrazovka na ni
-// reaguje dialogem 1.4-E.
-export async function createReservation({ sportsGroundId, date, startTime, note }) {
+// reaguje dialogem 1.4-E. Jednoslotová i víceslotová (startTimeList).
+export async function createReservation({ sportsGroundId, date, startTime, startTimeList, note }) {
+  const times =
+    Array.isArray(startTimeList) && startTimeList.length > 0
+      ? startTimeList
+      : startTime
+        ? [startTime]
+        : [];
   const dtoOut = await apiFetch('/booking/reservation/create', {
     method: 'POST',
     body: JSON.stringify({
       sportsGroundId,
       date,
-      startTime,
+      ...(times.length === 1 ? { startTime: times[0] } : { startTimeList: times }),
       // Prázdnou poznámku neposíláme, backend ji má jako nepovinnou.
       ...(note?.trim() ? { note: note.trim() } : {})
     })
@@ -54,17 +68,22 @@ export async function listMyReservations(signal) {
     throw new Error('Odpověď neobsahuje seznam rezervací.');
   }
 
-  return itemList.map(reservation => ({
-    ...mapReservation(reservation),
-    endTime: reservation.endTime ?? addOneHour(reservation.startTime),
-    rejectionReason: reservation.rejectionReason ?? '',
-    cancelledAt: reservation.cancelledAt ?? null,
-    sportsGroundName: reservation.sportsGroundName ?? null,
-    venueName: reservation.venueName ?? reservation.venue?.name ?? null,
-    venueAddress: reservation.venueAddress ?? null,
-    venueContact: reservation.venueContact ?? null,
-    venue: reservation.venue ?? null
-  }));
+  return itemList.map(reservation => {
+    const mapped = mapReservation(reservation);
+    const last = mapped.startTimeList[mapped.startTimeList.length - 1] ?? mapped.startTime;
+    return {
+      ...mapped,
+      endTime: reservation.endTime ?? addOneHour(last),
+      rejectionReason: reservation.rejectionReason ?? '',
+      cancelledBy: reservation.cancelledBy ?? null,
+      cancelledAt: reservation.cancelledAt ?? null,
+      sportsGroundName: reservation.sportsGroundName ?? null,
+      venueName: reservation.venueName ?? reservation.venue?.name ?? null,
+      venueAddress: reservation.venueAddress ?? null,
+      venueContact: reservation.venueContact ?? null,
+      venue: reservation.venue ?? null
+    };
+  });
 }
 
 // ==========================================
@@ -76,19 +95,14 @@ export async function listMyReservations(signal) {
 // domluvy s Vojtěchem i get) – když chybí, zůstane prázdný text.
 
 function mapOperatorReservation(reservation) {
+  const mapped = mapReservation(reservation);
+  const last = mapped.startTimeList[mapped.startTimeList.length - 1] ?? mapped.startTime;
   return {
-    id: reservation.id,
-    sportsGroundId: reservation.sportsGroundId,
-    athleteId: reservation.athleteId,
-    date: reservation.date,
-    startTime: reservation.startTime,
-    endTime: addOneHour(reservation.startTime),
-    price: reservation.price == null ? null : Number(reservation.price),
+    ...mapped,
+    endTime: reservation.endTime ?? addOneHour(last),
     note: reservation.note ?? '',
-    state: reservation.state,
     rejectionReason: reservation.rejectionReason ?? '',
-    createdAt: reservation.createdAt,
-    updatedAt: reservation.updatedAt,
+    cancelledBy: reservation.cancelledBy ?? null,
     sportsGroundName: reservation.sportsGroundName ?? '',
     athleteFirstName: reservation.athleteFirstName ?? '',
     athleteSurName: reservation.athleteSurName ?? '',

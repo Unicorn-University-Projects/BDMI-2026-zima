@@ -116,7 +116,7 @@ function AthleteSportsGroundDetailContent() {
   const [windowStart, setWindowStart] = useState(firstDate);
   const [availability, setAvailability] = useState({ loading: true, error: '', data: null });
   const [reloadKey, setReloadKey] = useState(0);
-  const [selected, setSelected] = useState(null);
+  const [selectedSlots, setSelectedSlots] = useState([]);
 
   // Neplatný token -> zpátky na přihlášení
   const isLoggedOut = (e) => {
@@ -173,7 +173,7 @@ function AthleteSportsGroundDetailContent() {
     let cancelled = false;
 
     setAvailability({ loading: true, error: '', data: null });
-    setSelected(null);
+    setSelectedSlots([]);
 
     getAvailability(sportsGroundId, date)
       .then((data) => {
@@ -202,17 +202,31 @@ function AthleteSportsGroundDetailContent() {
     setWindowStart(next < today ? today : next);
   };
 
-  const continueToSummary = () => {
-    if (!selected) return;
+  const toggleSlot = (slot) => {
+    setSelectedSlots((current) => {
+      const exists = current.some((item) => item.startTime === slot.startTime);
+      if (exists) return current.filter((item) => item.startTime !== slot.startTime);
+      return [...current, slot].sort((a, b) => a.startTime.localeCompare(b.startTime));
+    });
+  };
 
-    // Stejný tvar adresy, jaký čte souhrn rezervace (čas "17:00" nechceme kódovat).
+  const continueToSummary = () => {
+    if (selectedSlots.length === 0) return;
+
+    const cas = selectedSlots.map((slot) => slot.startTime).join(',');
     navigate(
-      `/rezervace/nova?sportoviste=${encodeURIComponent(sportsGroundId)}&datum=${date}&cas=${selected.startTime}`
+      `/rezervace/nova?sportoviste=${encodeURIComponent(sportsGroundId)}&datum=${date}&cas=${cas}`
     );
   };
 
   // ---------- Vykreslení ----------
   const slotList = availability.data?.slotList ?? [];
+  const selectedTotal = selectedSlots.reduce((sum, slot) => sum + Number(slot.price ?? 0), 0);
+  const selectedHasPeak = selectedSlots.some((slot) => slot.isPeak);
+  const selectedFrom = selectedSlots[0]?.startTime;
+  const selectedTo = selectedSlots.length
+    ? selectedSlots[selectedSlots.length - 1].endTime
+    : null;
   const tags = ground
     ? [ground.sportName, ground.surface, COVER_TYPES[ground.coverType]].filter(Boolean)
     : [];
@@ -353,7 +367,9 @@ function AthleteSportsGroundDetailContent() {
                         <div className="sgd-slots">
                           {slotList.map((slot) => {
                             const free = slot.status === 'free';
-                            const isSelected = selected?.startTime === slot.startTime;
+                            const isSelected = selectedSlots.some(
+                              (item) => item.startTime === slot.startTime
+                            );
                             const className = [
                               'sgd-slot',
                               free ? 'free' : 'busy',
@@ -370,7 +386,7 @@ function AthleteSportsGroundDetailContent() {
                                 className={className}
                                 disabled={!free}
                                 aria-pressed={isSelected}
-                                onClick={() => setSelected(slot)}
+                                onClick={() => toggleSlot(slot)}
                               >
                                 <strong>{timeLabel(slot.startTime)}</strong>
                                 <small>
@@ -396,14 +412,15 @@ function AthleteSportsGroundDetailContent() {
                   </>
                 )}
 
-                {selected && (
+                {selectedSlots.length > 0 && (
                   <div className="sgd-summary">
                     <strong>
-                      {shortDateLabel(date)} · {timeLabel(selected.startTime)}–{timeLabel(selected.endTime)}
+                      {shortDateLabel(date)} · {timeLabel(selectedFrom)}–{timeLabel(selectedTo)}
+                      {selectedSlots.length > 1 ? ` (${selectedSlots.length} sloty)` : ''}
                     </strong>
                     <span>
-                      {formatPrice(selected.price)}
-                      {selected.isPeak ? ' · cena ve špičce' : ''} · platba na místě
+                      {formatPrice(selectedTotal)}
+                      {selectedHasPeak ? ' · včetně špičky' : ''} · platba na místě
                     </span>
                   </div>
                 )}
@@ -411,7 +428,7 @@ function AthleteSportsGroundDetailContent() {
                 <button
                   type="button"
                   className="ps-btn ps-btn-primary ps-btn-block sgd-continue"
-                  disabled={!selected}
+                  disabled={selectedSlots.length === 0}
                   onClick={continueToSummary}
                 >
                   Pokračovat k rezervaci

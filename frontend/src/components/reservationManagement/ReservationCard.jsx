@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 import Icon from '../Icons';
 import StateChip from './StateChip';
+import { formatTimeRanges } from '../../utils/reservation';
 import { formatPrice } from '../../utils/slotDates';
 import { athleteInitials, athleteName, dayShortLabel } from '../../utils/reservationManagement';
 
@@ -64,7 +65,11 @@ export default function ReservationCard({ reservation, to, chipState }) {
 
       <ul className="rm-res-meta">
         <li><Icon name="calendar" size={16} />{dayShortLabel(reservation.date).replace(/^./, c => c.toUpperCase())}</li>
-        <li><Icon name="clock" size={16} />{reservation.startTime}–{reservation.endTime}</li>
+        <li>
+          <Icon name="clock" size={16} />
+          {formatTimeRanges(reservation.startTimeList, reservation.startTime) ||
+            `${reservation.startTime}–${reservation.endTime}`}
+        </li>
         <li><Icon name="tag" size={16} />{formatPrice(reservation.price)}</li>
       </ul>
     </article>

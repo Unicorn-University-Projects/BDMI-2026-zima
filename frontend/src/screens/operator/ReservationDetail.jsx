@@ -17,6 +17,7 @@ import {
 } from '../../calls/reservations';
 import { getSportsGround } from '../../calls/venues';
 
+import { formatTimeRanges } from '../../utils/reservation';
 import { formatPrice, longDateLabel } from '../../utils/slotDates';
 import { athleteName, createdLabel, isFeminine } from '../../utils/reservationManagement';
 
@@ -244,7 +245,13 @@ export default function ReservationDetail() {
             <dl>
               <KeyValueRow label="Sportoviště" value={reservation.sportsGroundName} />
               <KeyValueRow label="Datum" value={longDateLabel(reservation.date)} />
-              <KeyValueRow label="Čas" value={`${reservation.startTime}–${reservation.endTime}`} />
+              <KeyValueRow
+                label="Čas"
+                value={
+                  formatTimeRanges(reservation.startTimeList, reservation.startTime) ||
+                  `${reservation.startTime}–${reservation.endTime}`
+                }
+              />
               <KeyValueRow label="Cena" value={`${formatPrice(reservation.price)} · platba na místě`} />
               <KeyValueRow label="Vytvořeno" value={createdLabel(reservation.createdAt)} />
             </dl>

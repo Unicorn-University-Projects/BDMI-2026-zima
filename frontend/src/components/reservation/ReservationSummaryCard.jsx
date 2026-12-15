@@ -6,7 +6,7 @@ import BackLink from '../common/BackLink';
 
 import { useReservation } from '../../providers/ReservationProvider';
 import { formatPrice } from '../../utils/openingHours';
-import { formatCancelDeadline, formatSummaryDate, formatTimeRange } from '../../utils/reservation';
+import { formatCancelDeadline, formatSummaryDate, formatTimeRanges } from '../../utils/reservation';
 
 // ==========================================
 // KARTA SOUHRNU (obrazovka 1.4)
@@ -16,7 +16,8 @@ import { formatCancelDeadline, formatSummaryDate, formatTimeRange } from '../../
 // stojí informace o tom, dokdy jde rezervaci zrušit.
 
 export default function ReservationSummaryCard() {
-  const { sportsGround, venue, address, date, startTime, price, isPeak } = useReservation();
+  const { sportsGround, venue, address, date, startTime, startTimeList, price, isPeak } =
+    useReservation();
 
   return (
     <>
@@ -41,11 +42,11 @@ export default function ReservationSummaryCard() {
         <KeyValueRow className="only-narrow" label="Adresa" value={address || '—'} />
 
         <KeyValueRow label="Datum" value={formatSummaryDate(date)} />
-        <KeyValueRow label="Čas" value={formatTimeRange(startTime)} />
+        <KeyValueRow label="Čas" value={formatTimeRanges(startTimeList, startTime)} />
 
         <KeyValueRow
           strong
-          label={isPeak ? 'Cena (špička)' : 'Cena'}
+          label={isPeak ? 'Cena (včetně špičky)' : 'Cena'}
           value={price == null ? 'Nenastavena' : `${formatPrice(price)} · platba na místě`}
         />
       </dl>
