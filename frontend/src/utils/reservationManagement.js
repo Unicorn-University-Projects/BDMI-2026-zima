@@ -155,9 +155,12 @@ export function gridHours(sportsGrounds, date, reservations) {
   });
 
   reservations.filter(r => r.date === date && occupying(r)).forEach(r => {
-    const hour = hourOf(r.startTime);
-    from = Math.min(from, hour);
-    to = Math.max(to, hour + 1);
+    const times = r.startTimeList?.length ? r.startTimeList : [r.startTime];
+    times.forEach(startTime => {
+      const hour = hourOf(startTime);
+      from = Math.min(from, hour);
+      to = Math.max(to, hour + 1);
+    });
   });
 
   if (!Number.isFinite(from)) {
@@ -169,12 +172,19 @@ export function gridHours(sportsGrounds, date, reservations) {
 }
 
 // Stav jedné buňky: 'confirmed' | 'created' | 'free' | 'closed' (+ rezervace).
+function coversHour(reservation, hour) {
+  const times = reservation.startTimeList?.length
+    ? reservation.startTimeList
+    : [reservation.startTime];
+  return times.some(startTime => hourOf(startTime) === hour);
+}
+
 export function cellFor(sportsGround, date, hour, reservations) {
   const reservation = reservations.find(
     r =>
       r.sportsGroundId === sportsGround.id &&
       r.date === date &&
-      hourOf(r.startTime) === hour &&
+      coversHour(r, hour) &&
       occupying(r)
   );
 
@@ -206,14 +216,16 @@ export function buildDayTimeline(sportsGround, date, reservations, currentId) {
 
   // Zavřený den s existující rezervací (změna otevírací doby): ukážeme aspoň rezervace.
   if (!range && sameDay.length > 0) {
-    const hours = sameDay.map(r => hourOf(r.startTime));
+    const hours = sameDay.flatMap(r =>
+      (r.startTimeList?.length ? r.startTimeList : [r.startTime]).map(hourOf)
+    );
     range = { from: Math.min(...hours), to: Math.max(...hours) + 1 };
   }
   if (!range) return [];
 
   const rows = [];
   for (let hour = range.from; hour < range.to; hour += 1) {
-    const reservation = sameDay.find(r => hourOf(r.startTime) === hour);
+    const reservation = sameDay.find(r => coversHour(r, hour));
     let kind = 'free';
     if (reservation) {
       kind = reservation.id === currentId ? 'current' : 'busy';

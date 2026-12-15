@@ -56,8 +56,14 @@ export async function startBooking() {
         athleteId: ATHLETE["X-User-Id"],
         date,
         startTime,
+        startTimeList: [startTime],
+        slotList: [{ startTime, price: 300 }],
         price: 300,
         state,
+        note: null,
+        rejectionReason: null,
+        cancelledBy: null,
+        cancelledAt: null,
       });
     }
   }

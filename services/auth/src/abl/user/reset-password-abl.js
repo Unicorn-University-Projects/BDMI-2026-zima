@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import Ajv from "ajv";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
+import { invalidDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
 
@@ -20,11 +21,7 @@ async function resetPasswordAbl(req, res) {
   try {
     const dtoIn = req.body ?? {};
     if (!validate(dtoIn)) {
-      return res.status(400).json({
-        code: "user/resetPassword/invalidDtoIn",
-        message: "DtoIn is not valid.",
-        params: { validationErrors: validate.errors },
-      });
+      return res.status(400).json(invalidDtoIn("resetPassword", validate.errors));
     }
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));
 
@@ -49,7 +46,7 @@ async function resetPasswordAbl(req, res) {
       dtoOut.warnings = [
         {
           code: "user/resetPassword/unsupportedKeys",
-          message: "DtoIn contains unsupported keys.",
+          message: "Vstup obsahuje nepodporované klíče.",
           params: { unsupportedKeyList },
         },
       ];

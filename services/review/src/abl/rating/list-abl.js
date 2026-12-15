@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import ratingDao from "../../dao/rating-dao.js";
+import sportsGroundDao, { VenueUnavailableError } from "../../dao/sports-ground-dao.js";
 import {
   forbidden,
   invalidDtoIn,
@@ -52,6 +53,15 @@ function readDtoIn(req) {
   return dtoIn;
 }
 
+function redactAthleteIds(itemList, userId) {
+  return itemList.map((item) => {
+    const isMine = item.athleteId === userId;
+    const result = { ...item, isMine };
+    if (!isMine) delete result.athleteId;
+    return result;
+  });
+}
+
 async function listAbl(req, res) {
   try {
     const userId = req.get("X-User-Id");
@@ -75,9 +85,19 @@ async function listAbl(req, res) {
     }
 
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));
+    const requestContext = { userId, role };
 
     let dtoOut;
     if (bySportsGround) {
+      const sportsGround = await sportsGroundDao.get(dtoIn.sportsGroundId, requestContext);
+      if (!sportsGround) {
+        return res.status(404).json({
+          code: "sportsGround/notFound",
+          message: "Sportoviště neexistuje.",
+          params: { id: dtoIn.sportsGroundId },
+        });
+      }
+
       const pageInfo = {
         pageIndex: dtoIn.pageIndex ?? 0,
         pageSize: dtoIn.pageSize ?? DEFAULT_PAGE_SIZE,
@@ -86,9 +106,18 @@ async function listAbl(req, res) {
         ratingDao.listBySportsGround(dtoIn.sportsGroundId, pageInfo),
         ratingDao.getAverageBySportsGround(dtoIn.sportsGroundId),
       ]);
-      dtoOut = { ...page, ...summary };
+      dtoOut = {
+        ...page,
+        itemList: redactAthleteIds(page.itemList, userId),
+        ...summary,
+      };
     } else {
       dtoOut = await ratingDao.listByReservationList(dtoIn.reservationIdList);
+      let itemList = dtoOut.itemList;
+      if (role === "athlete") {
+        itemList = itemList.filter((item) => item.athleteId === userId);
+      }
+      dtoOut = { itemList: redactAthleteIds(itemList, userId) };
     }
 
     if (unsupportedKeyList.length > 0) {
@@ -96,6 +125,14 @@ async function listAbl(req, res) {
     }
     return res.json(dtoOut);
   } catch (e) {
+    if (e instanceof VenueUnavailableError) {
+      console.error(e);
+      return res.status(500).json({
+        code: "rating/list/failed",
+        message: "Načtení hodnocení se nezdařilo.",
+        params: {},
+      });
+    }
     console.error(e);
     return res.status(500).json({
       code: "rating/list/failed",

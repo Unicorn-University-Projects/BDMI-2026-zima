@@ -5,7 +5,7 @@ import Icon from '../Icons';
 import { useReservation } from '../../providers/ReservationProvider';
 import { formatPrice } from '../../utils/openingHours';
 import { formatShortDate } from '../../utils/searchParams';
-import { formatTimeRange } from '../../utils/reservation';
+import { formatTimeRanges } from '../../utils/reservation';
 
 // ==========================================
 // REZERVACE VYTVOŘENA (obrazovka 1.5)
@@ -60,7 +60,7 @@ export default function ReservationCreated() {
           </li>
           <li>
             <Icon name="clock" size={16} />
-            {formatTimeRange(reservation.startTime)}
+            {formatTimeRanges(reservation.startTimeList, reservation.startTime)}
           </li>
           <li>
             <Icon name="tag" size={16} />

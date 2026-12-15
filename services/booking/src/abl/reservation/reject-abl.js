@@ -74,6 +74,7 @@ async function rejectAbl(req, res) {
       "created",
       "cancelled",
       rejectionReason,
+      "operator_reject",
     );
     if (!updated) {
       return res.status(409).json({

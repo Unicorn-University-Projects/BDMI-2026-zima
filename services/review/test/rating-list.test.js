@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import { ATHLETE, ATHLETE_ID, GROUND, OPERATOR, startReview } from "./helpers.js";
+import { ATHLETE, ATHLETE_ID, GROUND, OPERATOR, OTHER_ATHLETE_ID, startReview } from "./helpers.js";
 
 const review = await startReview();
 
@@ -25,12 +25,13 @@ test("lists ratings of a sports ground newest first with the average and count",
   assert.deepEqual(result.body.itemList[2], {
     id: older.id,
     reservationId: older.reservationId,
-    athleteId: older.athleteId,
     sportsGroundId: GROUND.court1,
     stars: 5,
     date: "2026-11-01",
     comment: "Super antuka",
+    isMine: false,
   });
+  assert.equal(result.body.itemList[2].athleteId, undefined);
   assert.equal(result.body.averageRating, 4.3);
   assert.equal(result.body.ratingCount, 3);
   assert.deepEqual(result.body.pageInfo, { ...DEFAULT_PAGE_INFO, total: 3 });
@@ -103,6 +104,7 @@ test("ratings of chosen reservations show which ones are already rated", async (
         stars: 5,
         date: "2026-11-21",
         comment: null,
+        isMine: true,
       },
     ],
   });
@@ -170,4 +172,44 @@ test("every signed-in user can list ratings", async () => {
   assert.equal(withoutRole.status, 403);
   assert.equal(withoutRole.body.code, "user/forbidden");
   assert.equal(withoutGateway.status, 403);
+});
+
+test("athlete listing by reservationIdList keeps only own ratings", async () => {
+  const mine = review.addRating({ athleteId: ATHLETE_ID, stars: 5, createdAt: "2026-11-21T09:00:00Z" });
+  const foreign = review.addRating({ athleteId: OTHER_ATHLETE_ID, stars: 1, createdAt: "2026-11-22T09:00:00Z" });
+
+  const result = await review.call(
+    `/rating/list?reservationIdList=${mine.reservationId},${foreign.reservationId}`,
+  );
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(
+    result.body.itemList.map((item) => item.reservationId),
+    [mine.reservationId],
+  );
+  assert.equal(result.body.itemList[0].athleteId, ATHLETE_ID);
+  assert.equal(result.body.itemList[0].isMine, true);
+});
+
+test("inactive sports ground is hidden from non-owners", async () => {
+  review.venue.sportsGrounds.set(GROUND.court1, {
+    id: GROUND.court1,
+    status: "inactive",
+    venueId: "c0000000-0000-4000-8000-000000000001",
+  });
+  review.addRating({ stars: 5, createdAt: "2026-11-21T09:00:00Z" });
+
+  const athlete = await review.call(`/rating/list?sportsGroundId=${GROUND.court1}`);
+  assert.equal(athlete.status, 404);
+  assert.equal(athlete.body.code, "sportsGround/notFound");
+
+  const owner = await review.call(`/rating/list?sportsGroundId=${GROUND.court1}`, { headers: OPERATOR });
+  assert.equal(owner.status, 200);
+  assert.equal(owner.body.itemList.length, 1);
+});
+
+test("missing sports ground returns 404", async () => {
+  const result = await review.call("/rating/list?sportsGroundId=00000000-0000-4000-8000-000000000099");
+  assert.equal(result.status, 404);
+  assert.equal(result.body.code, "sportsGround/notFound");
 });

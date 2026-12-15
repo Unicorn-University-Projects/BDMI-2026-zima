@@ -7,6 +7,7 @@ import swaggerUi from "swagger-ui-express";
 import permissions from "./permissions.js";
 import authenticate from "./middleware/authenticate.js";
 import authorize from "./middleware/authorize.js";
+import { errorHandler, notFoundHandler } from "./middleware/error-handlers.js";
 import forwardUser from "./middleware/forward-user.js";
 
 export const SERVICE_NAME = "gateway";
@@ -57,5 +58,8 @@ for (const [service, target] of Object.entries(permissions.services)) {
     }),
   );
 }
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;

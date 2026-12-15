@@ -74,11 +74,80 @@ async function startFakeBooking() {
   };
 }
 
+async function startFakeVenue() {
+  const sportsGrounds = new Map([
+    [GROUND.court1, { id: GROUND.court1, status: "active", venueId: "c0000000-0000-4000-8000-000000000001" }],
+    [GROUND.court2, { id: GROUND.court2, status: "active", venueId: "c0000000-0000-4000-8000-000000000001" }],
+  ]);
+  const venues = new Map([
+    [
+      "c0000000-0000-4000-8000-000000000001",
+      { id: "c0000000-0000-4000-8000-000000000001", operatorId: OPERATOR["X-User-Id"] },
+    ],
+  ]);
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://venue.test");
+    if (req.headers["x-gateway-secret"] !== GATEWAY_SECRET) {
+      sendJson(res, 403, { code: "user/forbidden" });
+      return;
+    }
+    if (url.pathname !== "/sportsGround/get") {
+      sendJson(res, 404, { code: "sportsGround/notFound" });
+      return;
+    }
+
+    const sportsGround = sportsGrounds.get(url.searchParams.get("id"));
+    if (!sportsGround) {
+      sendJson(res, 404, { code: "sportsGround/notFound", message: "Sportoviště neexistuje." });
+      return;
+    }
+
+    if (sportsGround.status !== "active") {
+      const venue = venues.get(sportsGround.venueId);
+      const isOwner =
+        req.headers["x-user-role"] === "operator" && venue?.operatorId === req.headers["x-user-id"];
+      if (!isOwner) {
+        sendJson(res, 404, { code: "sportsGround/notFound", message: "Sportoviště neexistuje." });
+        return;
+      }
+    }
+
+    sendJson(res, 200, { sportsGround });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    sportsGrounds,
+    venues,
+    reset() {
+      sportsGrounds.set(GROUND.court1, {
+        id: GROUND.court1,
+        status: "active",
+        venueId: "c0000000-0000-4000-8000-000000000001",
+      });
+      sportsGrounds.set(GROUND.court2, {
+        id: GROUND.court2,
+        status: "active",
+        venueId: "c0000000-0000-4000-8000-000000000001",
+      });
+    },
+    close() {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
 export async function startReview() {
   const booking = await startFakeBooking();
+  const venue = await startFakeVenue();
   process.env.REVIEW_MEMORY_DB = "1";
   process.env.GATEWAY_INTERNAL_SECRET = GATEWAY_SECRET;
   process.env.BOOKING_URL = booking.url;
+  process.env.VENUE_URL = venue.url;
 
   const { default: app } = await import("../src/app.js");
   const { default: clock } = await import("../src/utils/clock.js");
@@ -137,6 +206,7 @@ export async function startReview() {
   function reset() {
     memoryStore.reset();
     booking.reset();
+    venue.reset();
     clock.setNow(NOW);
   }
 
@@ -145,8 +215,9 @@ export async function startReview() {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(() => resolve()));
     await booking.close();
+    await venue.close();
   }
 
   reset();
-  return { call, addReservation, addRating, reset, close, booking, clock, memoryStore };
+  return { call, addReservation, addRating, reset, close, booking, venue, clock, memoryStore };
 }

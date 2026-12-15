@@ -31,10 +31,13 @@ function seedReservation({
     athleteId,
     date,
     startTime,
+    startTimeList: [startTime],
+    slotList: [{ startTime, price: 300 }],
     price: 300,
     state,
     note: null,
     rejectionReason: null,
+    cancelledBy: null,
     cancelledAt: null,
     createdAt: new Date().toISOString(),
     updatedAt: null,
@@ -51,6 +54,7 @@ test("athlete can cancel exactly 24h before slot start and gets cancelledAt", as
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(result.body.reservation.state, "cancelled");
   assert.equal(result.body.reservation.rejectionReason, null);
+  assert.equal(result.body.reservation.cancelledBy, "athlete");
   assert.ok(result.body.reservation.cancelledAt);
   assert.match(result.body.reservation.cancelledAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal(booking.memoryStore.state.reservations.get(id).cancelledAt, result.body.reservation.cancelledAt);
@@ -168,9 +172,82 @@ test("operator cancel requires reason and skips 24h window", async () => {
   });
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
   assert.equal(cancelled.body.reservation.rejectionReason, "údržba");
+  assert.equal(cancelled.body.reservation.cancelledBy, "operator_cancel");
   assert.ok(cancelled.body.reservation.cancelledAt);
   assert.equal(
     booking.memoryStore.state.reservations.get(id).cancelledAt,
     cancelled.body.reservation.cancelledAt,
   );
+});
+
+test("listByVenue rejects dateFrom after dateTo", async () => {
+  const venueId = "c0000000-0000-4000-8000-000000000001";
+  const result = await booking.call(
+    `/reservation/listByVenue?venueId=${venueId}&dateFrom=2026-11-30&dateTo=2026-11-23`,
+    { headers: OPERATOR },
+  );
+  assert.equal(result.status, 400);
+  assert.equal(result.body.code, "reservation/listByVenue/invalidDtoIn");
+  assert.deepEqual(result.body.params.invalidFields, ["dateTo"]);
+});
+
+test("reject stores cancelledBy operator_reject", async () => {
+  const id = seedReservation({ date: "2026-11-26", startTime: "15:00", state: "created" });
+  const result = await booking.call("/reservation/reject", {
+    headers: OPERATOR,
+    body: { id, rejectionReason: "obsazeno" },
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.reservation.state, "cancelled");
+  assert.equal(result.body.reservation.cancelledBy, "operator_reject");
+});
+
+test("create with startTimeList books multiple slots and sums price", async () => {
+  booking.clock.setNow("2026-11-23T10:00:00+01:00");
+  const date = "2099-06-02";
+  const created = await booking.call("/reservation/create", {
+    body: {
+      sportsGroundId: GROUND.lipaCourt1,
+      date,
+      startTimeList: ["11:00", "10:00"],
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.deepEqual(created.body.reservation.startTimeList, ["10:00", "11:00"]);
+  assert.equal(created.body.reservation.startTime, "10:00");
+  assert.equal(created.body.reservation.endTime, "12:00");
+  assert.equal(created.body.reservation.price, 600);
+
+  const availability = await booking.call(
+    `/sportsGround/getAvailability?sportsGroundId=${GROUND.lipaCourt1}&date=${date}`,
+  );
+  assert.equal(availability.body.slotList.find((item) => item.startTime === "10:00").status, "occupied");
+  assert.equal(availability.body.slotList.find((item) => item.startTime === "11:00").status, "occupied");
+  assert.equal(availability.body.slotList.find((item) => item.startTime === "12:00").status, "free");
+
+  const cancelled = await booking.call("/reservation/cancel", {
+    body: { id: created.body.reservation.id },
+  });
+  assert.equal(cancelled.status, 200);
+  const freed = await booking.call(
+    `/sportsGround/getAvailability?sportsGroundId=${GROUND.lipaCourt1}&date=${date}`,
+  );
+  assert.equal(freed.body.slotList.find((item) => item.startTime === "10:00").status, "free");
+  assert.equal(freed.body.slotList.find((item) => item.startTime === "11:00").status, "free");
+});
+
+test("create with startTimeList rejects when any slot is taken", async () => {
+  booking.clock.setNow("2026-11-23T10:00:00+01:00");
+  const date = "2099-06-03";
+  seedReservation({ date, startTime: "11:00", state: "confirmed" });
+  const created = await booking.call("/reservation/create", {
+    body: {
+      sportsGroundId: GROUND.lipaCourt1,
+      date,
+      startTimeList: ["10:00", "11:00"],
+    },
+  });
+  assert.equal(created.status, 409);
+  assert.equal(created.body.code, "reservation/create/slotUnavailable");
+  assert.equal(created.body.params.startTime, "11:00");
 });

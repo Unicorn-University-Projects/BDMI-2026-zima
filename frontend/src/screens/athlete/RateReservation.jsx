@@ -9,7 +9,7 @@ import RatingDone from '../../components/rating/RatingDone';
 import { COMMENT_MAX_LENGTH, createRating, mapRatingsByReservation } from '../../calls/ratings';
 import { listMyReservations } from '../../calls/reservations';
 import CurrentUserProvider from '../../providers/CurrentUserProvider';
-import { formatTimeRange } from '../../utils/reservation';
+import { formatTimeRanges } from '../../utils/reservation';
 import { formatShortDate } from '../../utils/searchParams';
 import '../../styles/search.css';
 // Komentář je tatáž komponenta „Textarea“ z návrhu jako poznámka
@@ -174,7 +174,7 @@ function RateReservationContent() {
         <div className="rating-context-text">
           <p className="rating-context-name">{place || 'Sportoviště'}</p>
           <p className="rating-context-when">
-            {formatShortDate(reservation.date)} · {formatTimeRange(reservation.startTime)}
+            {formatShortDate(reservation.date)} · {formatTimeRanges(reservation.startTimeList, reservation.startTime)}
           </p>
         </div>
       </div>

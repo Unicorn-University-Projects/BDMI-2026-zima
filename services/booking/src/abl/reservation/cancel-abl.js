@@ -68,6 +68,7 @@ async function cancelAbl(req, res) {
     }
 
     let rejectionReason;
+    let cancelledBy;
     if (role === "operator") {
       const sportsGround = await getOwnedSportsGround(reservation.sportsGroundId, requestContext);
       if (!sportsGround) {
@@ -87,6 +88,7 @@ async function cancelAbl(req, res) {
           params: { invalidFields: ["rejectionReason"] },
         });
       }
+      cancelledBy = "operator_cancel";
     } else {
       if (reservation.athleteId !== userId) {
         return res.status(403).json({
@@ -105,6 +107,7 @@ async function cancelAbl(req, res) {
         });
       }
       rejectionReason = null;
+      cancelledBy = "athlete";
     }
 
     const updated = await reservationDao.updateState(
@@ -112,6 +115,7 @@ async function cancelAbl(req, res) {
       reservation.state,
       "cancelled",
       rejectionReason,
+      cancelledBy,
     );
     if (!updated) {
       return res.status(409).json({

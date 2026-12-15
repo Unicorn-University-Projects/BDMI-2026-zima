@@ -3,6 +3,7 @@ import Ajv from "ajv";
 import * as oidc from "openid-client";
 import userDao from "../../dao/user-dao.js";
 import token from "../../token.js";
+import { invalidDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
 
@@ -85,11 +86,7 @@ async function signInWithProviderAbl(req, res) {
   try {
     const dtoIn = req.body ?? {};
     if (!validate(dtoIn)) {
-      return res.status(400).json({
-        code: "user/signInWithProvider/invalidDtoIn",
-        message: "DtoIn is not valid.",
-        params: { validationErrors: validate.errors },
-      });
+      return res.status(400).json(invalidDtoIn("signInWithProvider", validate.errors));
     }
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));
 
@@ -184,7 +181,7 @@ async function signInWithProviderAbl(req, res) {
       dtoOut.warnings = [
         {
           code: "user/signInWithProvider/unsupportedKeys",
-          message: "DtoIn contains unsupported keys.",
+          message: "Vstup obsahuje nepodporované klíče.",
           params: { unsupportedKeyList },
         },
       ];

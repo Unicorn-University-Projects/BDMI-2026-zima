@@ -3,6 +3,7 @@ import addFormats from "ajv-formats";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
 import token from "../../token.js";
+import { invalidDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
 addFormats(ajv);
@@ -25,11 +26,7 @@ async function signInAbl(req, res) {
     const dtoIn = req.body ?? {};
 
     if (!validate(dtoIn)) {
-      return res.status(400).json({
-        code: "user/signIn/invalidDtoIn",
-        message: "DtoIn is not valid.",
-        params: { validationErrors: validate.errors },
-      });
+      return res.status(400).json(invalidDtoIn("signIn", validate.errors));
     }
     const unsupportedKeyList = Object.keys(dtoIn).filter((key) => !(key in schema.properties));
 
@@ -60,7 +57,7 @@ async function signInAbl(req, res) {
       dtoOut.warnings = [
         {
           code: "user/signIn/unsupportedKeys",
-          message: "DtoIn contains unsupported keys.",
+          message: "Vstup obsahuje nepodporované klíče.",
           params: { unsupportedKeyList },
         },
       ];
