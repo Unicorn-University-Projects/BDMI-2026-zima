@@ -11,8 +11,10 @@ let bookingUrl;
 let venueId;
 let sportsGroundId;
 let venueServer;
+let bookingServer;
 let bookingClock;
 let startCompleteReservationsJob;
+let reviewReservationId;
 
 const athleteId = "integration-2026-12-16-athlete";
 const operatorId = "integration-2026-12-16-operator";
@@ -132,7 +134,9 @@ before(async () => {
   process.env.VENUE_URL = venueUrl;
   process.env.BOOKING_MEMORY_DB = "1";
   const { default: bookingApp } = await import("../services/booking/src/app.js");
-  bookingUrl = await listen(bookingApp);
+  bookingUrl = await listen(bookingApp, (server) => {
+    bookingServer = server;
+  });
 
   const { default: clock } = await import("../services/booking/src/utils/clock.js");
   bookingClock = clock;
@@ -172,6 +176,55 @@ after(async () => {
 test("2026-12-16 acceptance: booking validation and cancellation honor user-facing boundaries", async () => {
   const athleteHeaders = authorization("athlete", athleteId);
   const date = futurePragueDate(3);
+
+  const invalidId = await request("/booking/reservation/create", {
+    method: "POST",
+    headers: athleteHeaders,
+    body: { sportsGroundId: "not-a-uuid", date, startTime: "10:00" },
+  });
+  assert.equal(invalidId.status, 400);
+  assert.equal(invalidId.body.code, "reservation/invalidDtoIn");
+  assert.deepEqual(invalidId.body.params.invalidFields, ["sportsGroundId"]);
+
+  const invalidDate = await request("/booking/reservation/create", {
+    method: "POST",
+    headers: athleteHeaders,
+    body: { sportsGroundId, date: "2027-02-30", startTime: "10:00" },
+  });
+  assert.equal(invalidDate.status, 400);
+  assert.equal(invalidDate.body.code, "reservation/invalidDtoIn");
+  assert.deepEqual(invalidDate.body.params.invalidFields, ["date"]);
+
+  const trimmedInput = await request("/booking/reservation/create", {
+    method: "POST",
+    headers: athleteHeaders,
+    body: {
+      sportsGroundId,
+      date: ` ${date} `,
+      startTime: " 15:00 ",
+      note: "  whitespace   is   normalized  ",
+    },
+  });
+  assert.equal(trimmedInput.status, 201, JSON.stringify(trimmedInput.body));
+  assert.equal(trimmedInput.body.reservation.startTime, "15:00");
+  assert.equal(trimmedInput.body.reservation.note, "whitespace is normalized");
+
+  const maximumNote = await request("/booking/reservation/create", {
+    method: "POST",
+    headers: athleteHeaders,
+    body: { sportsGroundId, date, startTime: "16:00", note: "x".repeat(200) },
+  });
+  assert.equal(maximumNote.status, 201, JSON.stringify(maximumNote.body));
+  assert.equal(maximumNote.body.reservation.note.length, 200);
+
+  const oversizedNote = await request("/booking/reservation/create", {
+    method: "POST",
+    headers: athleteHeaders,
+    body: { sportsGroundId, date, startTime: "17:00", note: "x".repeat(201) },
+  });
+  assert.equal(oversizedNote.status, 400);
+  assert.equal(oversizedNote.body.code, "reservation/invalidDtoIn");
+  assert.deepEqual(oversizedNote.body.params.invalidFields, ["note"]);
 
   const emptySlotList = await request("/booking/reservation/create", {
     method: "POST",
@@ -404,6 +457,19 @@ test("2026-12-16 integration: gateway permissions and consistent validation erro
   });
   assert.equal(directServiceNotFound.status, 404);
   assert.equal((await directServiceNotFound.json()).code, "app/notFound");
+
+  const directServiceWithWrongSecret = await fetch(`${bookingUrl}/reservation/create`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Gateway-Secret": `${gatewaySecret.slice(0, -1)}x`,
+      "X-User-Id": "spoofed-athlete",
+      "X-User-Role": "athlete",
+    },
+    body: JSON.stringify({ sportsGroundId, date, startTime: "18:00" }),
+  });
+  assert.equal(directServiceWithWrongSecret.status, 403);
+  assert.equal((await directServiceWithWrongSecret.json()).code, "user/forbidden");
 });
 
 test("2026-12-16 integration: multi-slot cancellation releases slots and venue occupancy tracks reservation states", async () => {
@@ -550,6 +616,46 @@ test("2026-12-16 integration: multi-slot cancellation releases slots and venue o
   assert.equal(occupancy.summary.occupiedCount, 3);
 });
 
+test("2026-12-16 acceptance: concurrent confirm and cancel leave one valid reservation state", async () => {
+  const athleteHeaders = authorization("athlete", athleteId);
+  const operatorHeaders = authorization("operator", operatorId);
+  const created = await request("/booking/reservation/create", {
+    method: "POST",
+    headers: athleteHeaders,
+    body: { sportsGroundId, date: futurePragueDate(8), startTime: "16:00" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const [confirmed, cancelled] = await Promise.all([
+    request("/booking/reservation/confirm", {
+      method: "POST",
+      headers: operatorHeaders,
+      body: { id: created.body.reservation.id },
+    }),
+    request("/booking/reservation/cancel", {
+      method: "POST",
+      headers: athleteHeaders,
+      body: { id: created.body.reservation.id },
+    }),
+  ]);
+  assert.deepEqual([confirmed.status, cancelled.status].sort(), [200, 409]);
+  const rejectedTransition = confirmed.status === 409 ? confirmed : cancelled;
+  assert.match(rejectedTransition.body.code, /^reservation\/(confirm|cancel)\/invalidState$/);
+
+  const finalState = await request(
+    `/booking/reservation/get?id=${created.body.reservation.id}`,
+    { headers: athleteHeaders },
+  );
+  assert.equal(finalState.status, 200, JSON.stringify(finalState.body));
+  assert.ok(["confirmed", "cancelled"].includes(finalState.body.reservation.state));
+  if (cancelled.status === 200) {
+    assert.equal(finalState.body.reservation.state, "cancelled");
+    assert.equal(finalState.body.reservation.cancelledBy, "athlete");
+  } else {
+    assert.equal(finalState.body.reservation.state, "confirmed");
+  }
+});
+
 test("2026-12-16 integration: rating lists enforce sports-ground visibility and athlete privacy", async () => {
   const athleteHeaders = authorization("athlete", athleteId);
   const otherAthleteHeaders = authorization("athlete", otherAthleteId);
@@ -568,6 +674,7 @@ test("2026-12-16 integration: rating lists enforce sports-ground visibility and 
   });
   assert.equal(ownReservation.status, 201, JSON.stringify(ownReservation.body));
   assert.equal(otherReservation.status, 201, JSON.stringify(otherReservation.body));
+  reviewReservationId = ownReservation.body.reservation.id;
 
   for (const reservation of [ownReservation, otherReservation]) {
     const confirmed = await request("/booking/reservation/confirm", {
@@ -693,6 +800,39 @@ test("2026-12-16 integration: rating lists enforce sports-ground visibility and 
     await new Promise((resolve, reject) => {
       venueServer.once("error", reject);
       venueServer.listen(venuePort, "127.0.0.1", resolve);
+    });
+  }
+});
+
+test("2026-12-16 integration: gateway and review retain error envelopes during booking outage", async () => {
+  const athleteHeaders = authorization("athlete", athleteId);
+  const bookingPort = bookingServer.address().port;
+  bookingServer.closeAllConnections();
+  await new Promise((resolve, reject) => {
+    bookingServer.close((error) => (error ? reject(error) : resolve()));
+  });
+
+  try {
+    const gatewayUnavailable = await request(
+      `/booking/reservation/get?id=${reviewReservationId}`,
+      { headers: athleteHeaders },
+    );
+    assert.equal(gatewayUnavailable.status, 502);
+    assert.equal(gatewayUnavailable.body.code, "gateway/serviceUnavailable");
+    assert.deepEqual(gatewayUnavailable.body.params, {});
+
+    const reviewUnavailable = await request("/review/rating/create", {
+      method: "POST",
+      headers: athleteHeaders,
+      body: { reservationId: reviewReservationId, stars: 4 },
+    });
+    assert.equal(reviewUnavailable.status, 502);
+    assert.equal(reviewUnavailable.body.code, "rating/create/bookingUnavailable");
+    assert.deepEqual(reviewUnavailable.body.params, {});
+  } finally {
+    await new Promise((resolve, reject) => {
+      bookingServer.once("error", reject);
+      bookingServer.listen(bookingPort, "127.0.0.1", resolve);
     });
   }
 });
