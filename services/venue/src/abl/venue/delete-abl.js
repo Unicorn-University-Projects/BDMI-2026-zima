@@ -28,6 +28,15 @@ async function deleteAbl(req, res) {
       });
     }
 
+    const role = req.get("X-User-Role");
+    if (role !== "operator") {
+      return res.status(403).json({
+        code: "user/forbidden",
+        message: "Akce je dostupná pouze pro provozovatele.",
+        params: { role },
+      });
+    }
+
     const dtoIn = trimDtoIn({
       ...(req.body ?? {}),
       id: req.body?.id ?? req.query?.id,
