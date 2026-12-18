@@ -950,7 +950,7 @@ components:
         phone: { type: string }
         sportsFieldsCount: { type: integer }
         createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
+        updatedAt: { type: [string, "null"], format: date-time }
     SportsGroundInput:
       type: object
       required: [name, surface, coverType]
@@ -998,7 +998,7 @@ components:
         priceList: { oneOf: [{ $ref: "#/components/schemas/PriceList" }, { type: "null" }] }
         openingHours: { type: array, items: { $ref: "#/components/schemas/OpeningHour" } }
         createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
+        updatedAt: { type: [string, "null"], format: date-time }
     Reservation:
       type: object
       properties:
