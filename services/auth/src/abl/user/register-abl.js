@@ -24,9 +24,17 @@ const schema = {
 
 const validate = ajv.compile(schema);
 
+function readDtoIn(body) {
+  const dtoIn = { ...body };
+  for (const key of ["firstName", "surName"]) {
+    if (typeof dtoIn[key] === "string") dtoIn[key] = dtoIn[key].trim();
+  }
+  return dtoIn;
+}
+
 async function registerAbl(req, res) {
   try {
-    const dtoIn = req.body ?? {};
+    const dtoIn = readDtoIn(req.body ?? {});
 
     if (!validate(dtoIn)) {
       return res.status(400).json(invalidDtoIn("register", validate.errors));

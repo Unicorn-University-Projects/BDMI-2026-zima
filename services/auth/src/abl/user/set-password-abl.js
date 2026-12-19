@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
+import token from "../../token.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -60,6 +61,7 @@ async function setPasswordAbl(req, res) {
     const dtoOut = {
       hasPassword: true,
       passwordChangedAt: updatedUser.passwordChangedAt,
+      token: token.createToken(updatedUser),
     };
     if (unsupportedKeyList.length > 0) {
       dtoOut.warnings = [

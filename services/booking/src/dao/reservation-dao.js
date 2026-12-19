@@ -4,6 +4,7 @@ import { addOneHour, getPragueDateTime, hasSlotEnded } from "../utils/slot.js";
 
 const ACTIVE_STATES = ["created", "confirmed"];
 const ACTIVE_SLOT_INDEX = "uq_reservation_slots_active";
+const UNCONFIRMED_REASON = "Provozovatel rezervaci nepotvrdil do konce termínu.";
 
 class SlotTakenError extends Error {
   constructor({ sportsGroundId, date, startTime }) {
@@ -526,20 +527,29 @@ async function listByVenue(venueId, { state, dateFrom, dateTo } = {}, requestCon
   );
 }
 
-async function updateStateToCompleted(now) {
+async function moveEndedReservations(now, fromState, changes) {
+  const changedAt = new Date().toISOString();
+
   if (useMemory) {
-    let completedCount = 0;
+    let movedCount = 0;
     for (const item of memoryStore.state.reservations.values()) {
-      if (item.state !== "confirmed") continue;
+      if (item.state !== fromState) continue;
       const slots = memorySlots(item);
       const lastStart = slots[slots.length - 1]?.startTime ?? item.startTime;
       if (hasSlotEnded(item.date, lastStart, now)) {
-        item.state = "completed";
-        item.updatedAt = new Date().toISOString();
-        completedCount += 1;
+        Object.assign(item, changes, { updatedAt: changedAt });
+        if (changes.state === "cancelled") item.cancelledAt = changedAt;
+        movedCount += 1;
       }
     }
-    return completedCount;
+    return movedCount;
+  }
+
+  const columns = Object.keys(changes);
+  const values = columns.map((column) => changes[column]);
+  if (changes.state === "cancelled") {
+    columns.push("cancelledAt");
+    values.push(changedAt.slice(0, 19).replace("T", " "));
   }
 
   const { date, time } = getPragueDateTime(now);
@@ -554,25 +564,41 @@ async function updateStateToCompleted(now) {
          FROM reservation_slots
          GROUP BY reservationId
        ) s ON s.reservationId = r.id
-       WHERE r.state = 'confirmed'
+       WHERE r.state = ?
          AND r.\`date\` <= ?
          AND TIMESTAMP(r.\`date\`, s.lastStart) + INTERVAL 1 HOUR <= TIMESTAMP(?, ?)`,
-      [date, date, time],
+      [fromState, date, date, time],
     );
+    let movedCount = 0;
     for (const row of rows) {
-      await connection.execute(`UPDATE reservations SET state = 'completed' WHERE id = ? AND state = 'confirmed'`, [
-        row.id,
-      ]);
-      await syncSlotActiveFlags(row.id, "completed", connection);
+      const [result] = await connection.execute(
+        `UPDATE reservations SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ? AND state = ?`,
+        [...values, row.id, fromState],
+      );
+      if (result.affectedRows === 0) continue;
+      await syncSlotActiveFlags(row.id, changes.state, connection);
+      movedCount += 1;
     }
     await connection.commit();
-    return rows.length;
+    return movedCount;
   } catch (error) {
     await connection.rollback();
     throw error;
   } finally {
     connection.release();
   }
+}
+
+function updateStateToCompleted(now) {
+  return moveEndedReservations(now, "confirmed", { state: "completed" });
+}
+
+function cancelUnconfirmedAfterEnd(now) {
+  return moveEndedReservations(now, "created", {
+    state: "cancelled",
+    rejectionReason: UNCONFIRMED_REASON,
+    cancelledBy: "system_unconfirmed",
+  });
 }
 
 export { SlotTakenError, normalizeStartTimeList };
@@ -588,4 +614,5 @@ export default {
   listByVenue,
   updateState,
   updateStateToCompleted,
+  cancelUnconfirmedAfterEnd,
 };

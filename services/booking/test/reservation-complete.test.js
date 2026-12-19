@@ -132,3 +132,68 @@ test("the job never runs two passes at the same time", async (t) => {
     await job.firstRun;
   }
 });
+
+function reservationAt(date, startTime) {
+  return [...booking.memoryStore.state.reservations.values()].find(
+    (item) => item.date === date && item.startTime === startTime,
+  );
+}
+
+function cancelUnconfirmedAt(isoTime) {
+  return reservationDao.cancelUnconfirmedAfterEnd(new Date(isoTime));
+}
+
+test("cancelUnconfirmedAfterEnd cancels created reservations whose slot has ended", async () => {
+  booking.reserve(GROUND.lipaCourt1, "2026-11-22", ["23:00"], "created");
+  booking.reserve(GROUND.lipaCourt1, "2026-11-23", ["09:00"], "created");
+  booking.reserve(GROUND.lipaCourt1, "2026-11-23", ["10:00"], "created");
+  booking.reserve(GROUND.lipaCourt1, "2026-11-23", ["08:00"], "confirmed");
+  booking.reserve(GROUND.lipaCourt1, "2026-11-24", ["09:00"], "created");
+
+  assert.equal(await cancelUnconfirmedAt("2026-11-23T10:30:00+01:00"), 2);
+
+  for (const [date, startTime] of [["2026-11-22", "23:00"], ["2026-11-23", "09:00"]]) {
+    const reservation = reservationAt(date, startTime);
+    assert.equal(reservation.state, "cancelled");
+    assert.equal(reservation.cancelledBy, "system_unconfirmed");
+    assert.equal(reservation.rejectionReason, "Provozovatel rezervaci nepotvrdil do konce termínu.");
+    assert.ok(reservation.cancelledAt);
+  }
+  assert.equal(stateOf("2026-11-23", "10:00"), "created");
+  assert.equal(stateOf("2026-11-23", "08:00"), "confirmed");
+  assert.equal(stateOf("2026-11-24", "09:00"), "created");
+});
+
+test("cancelUnconfirmedAfterEnd cancels a slot exactly when it ends and only once", async () => {
+  booking.reserve(GROUND.lipaCourt1, "2026-11-23", ["10:00"], "created");
+
+  assert.equal(await cancelUnconfirmedAt("2026-11-23T10:59:00+01:00"), 0);
+  assert.equal(stateOf("2026-11-23", "10:00"), "created");
+
+  assert.equal(await cancelUnconfirmedAt("2026-11-23T11:00:00+01:00"), 1);
+  assert.equal(stateOf("2026-11-23", "10:00"), "cancelled");
+
+  assert.equal(await cancelUnconfirmedAt("2026-11-23T11:30:00+01:00"), 0);
+});
+
+test("the job also cancels unconfirmed reservations after their slot", async (t) => {
+  t.mock.method(console, "log", () => {});
+  booking.reserve(GROUND.lipaCourt1, "2026-11-23", ["08:00"], "created");
+  booking.reserve(GROUND.lipaCourt2, "2026-11-23", ["08:00"], "confirmed");
+
+  const job = startCompleteReservationsJob(60_000);
+  try {
+    await job.firstRun;
+    const cancelled = [...booking.memoryStore.state.reservations.values()].find(
+      (item) => item.sportsGroundId === GROUND.lipaCourt1,
+    );
+    const completed = [...booking.memoryStore.state.reservations.values()].find(
+      (item) => item.sportsGroundId === GROUND.lipaCourt2,
+    );
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.cancelledBy, "system_unconfirmed");
+    assert.equal(completed.state, "completed");
+  } finally {
+    job.stop();
+  }
+});

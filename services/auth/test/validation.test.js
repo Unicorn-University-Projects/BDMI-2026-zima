@@ -55,6 +55,34 @@ describe("POST /user/register", () => {
     assert.equal(res.status, 500);
     assert.equal(res.body.code, "user/register/failed");
   });
+
+  test("jméno nebo příjmení jen z mezer → 400 s názvem pole", async () => {
+    for (const [body, invalidFields] of [
+      [{ ...validDtoIn, firstName: "   " }, ["firstName"]],
+      [{ ...validDtoIn, surName: "\t \n" }, ["surName"]],
+      [{ ...validDtoIn, firstName: " ", surName: "  " }, ["firstName", "surName"]],
+    ]) {
+      const res = await auth.call("/user/register", { body });
+      assertInvalidDtoIn(res, "register");
+      assert.deepEqual(res.body.params.invalidFields, invalidFields);
+    }
+  });
+
+  test("jméno a příjmení se uloží bez mezer na okrajích", async (t) => {
+    const { default: userDao } = await import("../src/dao/user-dao.js");
+    t.mock.method(userDao, "getByEmail", async () => null);
+    const create = t.mock.method(userDao, "create", async (user) => user);
+
+    const res = await auth.call("/user/register", {
+      body: { ...validDtoIn, firstName: "  Petra ", surName: " Dvořáková  " },
+    });
+
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(create.mock.calls[0].arguments[0].firstName, "Petra");
+    assert.equal(create.mock.calls[0].arguments[0].surName, "Dvořáková");
+    assert.equal(res.body.user.firstName, "Petra");
+    assert.equal(res.body.user.surName, "Dvořáková");
+  });
 });
 
 describe("POST /user/signIn", () => {
@@ -118,6 +146,28 @@ describe("POST /user/setPassword", () => {
   test("nové heslo kratší než 8 znaků → 400", async () => {
     const res = await auth.call("/user/setPassword", { headers: userHeader, body: { newPassword: "Kratke1" } });
     assertInvalidDtoIn(res, "setPassword");
+  });
+
+  test("po změně hesla vrátí nový token vydaný až po změně", async (t) => {
+    const { default: jwt } = await import("jsonwebtoken");
+    const { default: bcrypt } = await import("bcryptjs");
+    const { default: userDao } = await import("../src/dao/user-dao.js");
+    const passwordHash = await bcrypt.hash("StareHeslo1", 4);
+    const changedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+    t.mock.method(userDao, "get", async () => ({ id: USER_ID, role: "athlete", passwordHash }));
+    t.mock.method(userDao, "updatePassword", async () => ({ id: USER_ID, role: "athlete", passwordChangedAt: changedAt }));
+
+    const res = await auth.call("/user/setPassword", {
+      headers: userHeader,
+      body: { currentPassword: "StareHeslo1", newPassword: "NoveHeslo1" },
+    });
+
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.hasPassword, true);
+    const payload = jwt.verify(res.body.token, auth.keys.publicKey, { algorithms: ["RS256"] });
+    assert.equal(payload.sub, USER_ID);
+    assert.equal(payload.role, "athlete");
+    assert.ok(payload.iat * 1000 >= changedAt.getTime());
   });
 });
 
