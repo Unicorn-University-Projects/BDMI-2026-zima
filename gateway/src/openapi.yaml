@@ -205,7 +205,10 @@ paths:
     post:
       tags: [auth]
       summary: Změna nebo první nastavení hesla
-      description: "`currentPassword` je povinné, pokud už uživatel heslo má."
+      description: |
+        `currentPassword` je povinné, pokud už uživatel heslo má.
+        Po změně hesla přestanou platit dříve vydané tokeny na všech zařízeních,
+        proto odpověď obsahuje nový `token` pro zařízení, které heslo změnilo.
       x-profiles: [Authenticated]
       requestBody:
         required: true
@@ -1095,6 +1098,7 @@ components:
             properties:
               hasPassword: { type: boolean, const: true }
               passwordChangedAt: { type: string, format: date-time }
+              token: { type: string, description: "Jen u `setPassword`: nový JWT, starší tokeny po změně hesla neplatí." }
               warnings: { $ref: "#/components/schemas/Warnings" }
     Venue:
       description: OK
@@ -1149,7 +1153,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthenticated:
-      description: "`user/unauthenticated` – chybí nebo neplatí token"
+      description: "`user/unauthenticated` – chybí nebo neplatí token (i token vydaný před poslední změnou hesla)"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

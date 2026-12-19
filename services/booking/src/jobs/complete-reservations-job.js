@@ -10,9 +10,14 @@ function startCompleteReservationsJob(intervalMs = INTERVAL_MS) {
     if (running) return;
     running = true;
     try {
-      const completedCount = await reservationDao.updateStateToCompleted(clock.now());
+      const now = clock.now();
+      const completedCount = await reservationDao.updateStateToCompleted(now);
       if (completedCount > 0) {
         console.log(`Rezervace presunute do historie: ${completedCount}`);
+      }
+      const unconfirmedCount = await reservationDao.cancelUnconfirmedAfterEnd(now);
+      if (unconfirmedCount > 0) {
+        console.log(`Nepotvrzene rezervace zrusene po terminu: ${unconfirmedCount}`);
       }
     } catch (error) {
       console.error("Presun rezervaci do historie selhal:", error);

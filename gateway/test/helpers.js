@@ -79,10 +79,10 @@ export async function getUnusedUrl() {
 // Služba review je schválně nedostupná (test chyby 502).
 // Proměnné prostředí se musí nastavit PŘED importem aplikace, protože je
 // authenticate.js a permissions.js čtou hned při načtení.
-export async function startGateway() {
+export async function startGateway({ authService = createEchoService("auth") } = {}) {
   const keys = createKeyPair();
   const services = {
-    auth: await listen(createEchoService("auth")),
+    auth: await listen(authService),
     venue: await listen(createEchoService("venue")),
     booking: await listen(createEchoService("booking")),
   };
@@ -98,7 +98,8 @@ export async function startGateway() {
   const { default: app } = await import("../src/app.js");
   const gateway = await listen(app);
 
-  const tokenFor = (role, payload = {}) => createToken(keys.privateKey, { role, ...payload }, { subject: USER_ID });
+  const tokenFor = (role, payload = {}, userId = USER_ID) =>
+    createToken(keys.privateKey, { role, ...payload }, { subject: userId });
 
   async function call(path, { method = "POST", token, headers = {}, body } = {}) {
     const requestHeaders = { ...headers };
