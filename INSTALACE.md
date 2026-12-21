@@ -122,11 +122,13 @@ Audit service přijímá jen požadavky s hlavičkou `X-System-Key`. Vygenerujte
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-a vložte ho do `services/audit/.env` jako `SYSTEM_KEY=...`. Stejnou hodnotu budou později potřebovat služby, které audit volají.
+a vložte ho do `services/audit/.env` jako `SYSTEM_KEY=...`. Stejnou hodnotu vložte jako `SYSTEM_KEY=...` i do `services/venue/.env` a `services/booking/.env` – tyto služby do auditu zapisují změny areálů a rezervací.
+
+Audit service ukládá záznamy do tabulky `audit_log`. Ve sdílené DB už existuje, v Dockeru ji vytvoří `services/audit/db/init.sql`.
 
 ### 4.4 Připojení k databázi
 
-Auth, Venue, Booking a Review service potřebují MySQL. Hodnoty `DB_*` v `services/auth/.env`, `services/venue/.env`, `services/booking/.env` a `services/review/.env` nastavte podle toho, jakou databázi používáte:
+Auth, Venue, Booking, Review a Audit service potřebují MySQL. Hodnoty `DB_*` v `services/auth/.env`, `services/venue/.env`, `services/booking/.env`, `services/review/.env` a `services/audit/.env` nastavte podle toho, jakou databázi používáte:
 
 | Proměnná | Lokální MySQL z Dockeru, služby přes `npm start` (varianta B) | Vše v Dockeru (varianta A) | Sdílená týmová DB |
 |---|---|---|---|
@@ -145,7 +147,7 @@ LOCAL_DB_PASSWORD=app_local
 
 Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD` ve všech službách s databází.
 
-> **Poznámka k variantě A:** `docker-compose.yml` u Auth, Venue, Booking i Review service přepisuje `DB_HOST` na `mysql` (název kontejneru databáze). V `.env` proto může zůstat `127.0.0.1` a stejné soubory fungují v obou variantách.
+> **Poznámka k variantě A:** `docker-compose.yml` u Auth, Venue, Booking, Review i Audit service přepisuje `DB_HOST` na `mysql` (název kontejneru databáze). V `.env` proto může zůstat `127.0.0.1` a stejné soubory fungují v obou variantách.
 
 ### 4.5 Ostatní proměnné
 
@@ -160,6 +162,8 @@ Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD`
 | | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URI` | nevyplněno | volitelné, přihlášení přes Microsoft |
 | `services/review/.env` | `GATEWAY_INTERNAL_SECRET` | stejná hodnota jako v `gateway/.env` | služba přijme jen požadavky z gateway; bez této proměnné se nespustí |
 | | `BOOKING_URL` | `http://127.0.0.1:4003` | adresa Booking service, přes kterou Review ověřuje autora a stav rezervace (v Dockeru ji přepíše `docker-compose.yml`) |
+| `services/venue/.env`, `services/booking/.env` | `AUDIT_URL` | `http://127.0.0.1:4005` | adresa Audit service pro zápis změn (v Dockeru ji přepíše `docker-compose.yml`); bez ní se audit nezapisuje |
+| | `SYSTEM_KEY` | stejná hodnota jako v `services/audit/.env` | systémový klíč pro zápis do auditu |
 | `frontend/.env` | `VITE_API_URL` | `http://localhost:4000` | adresa gateway, kterou volá frontend |
 
 Bez vyplněných OAuth proměnných vrací `signInWithProvider` chybu `providerNotSupported`. Registrace a přihlášení e-mailem a heslem fungují i bez nich.

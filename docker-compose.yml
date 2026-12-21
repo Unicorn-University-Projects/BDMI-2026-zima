@@ -38,8 +38,10 @@ services:
       - ./services/venue/.env
     environment:
       DB_HOST: mysql
+      AUDIT_URL: http://audit:4005
     depends_on:
       - mysql
+      - audit
 
   booking:
     build: ./services/booking
@@ -51,9 +53,11 @@ services:
     environment:
       DB_HOST: mysql
       VENUE_URL: http://venue:4002
+      AUDIT_URL: http://audit:4005
     depends_on:
       - mysql
       - venue
+      - audit
 
   review:
     build: ./services/review
@@ -76,6 +80,10 @@ services:
     env_file:
       - path: ./services/audit/.env
         required: false
+    environment:
+      DB_HOST: mysql
+    depends_on:
+      - mysql
 
   mysql:
     image: mysql:8.0
@@ -93,6 +101,7 @@ services:
       - ./services/venue/db/init.sql:/docker-entrypoint-initdb.d/2-venue.sql
       - ./services/booking/db/init.sql:/docker-entrypoint-initdb.d/3-booking.sql
       - ./services/review/db/init.sql:/docker-entrypoint-initdb.d/4-review.sql
+      - ./services/audit/db/init.sql:/docker-entrypoint-initdb.d/5-audit.sql
     networks:
       - backend
 

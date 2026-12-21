@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
+import audit from "../../utils/audit-client.js";
 import clock from "../../utils/clock.js";
 import { getOwnedSportsGround } from "../../utils/ownership.js";
 import { enrichReservation, mapVenueContact } from "../../utils/reservation-details.js";
@@ -124,6 +125,16 @@ async function cancelAbl(req, res) {
         params: { id: reservation.id, state: reservation.state },
       });
     }
+
+    const changes = { status: { from: reservation.state, to: updated.state }, cancelledBy };
+    if (rejectionReason) changes.rejectionReason = rejectionReason;
+    await audit.record({
+      entityType: "reservation",
+      entityId: reservation.id,
+      action: "status_change",
+      userId,
+      changes,
+    });
 
     const dtoOut = { reservation: await enrichReservation(updated, requestContext) };
     if (unsupportedKeyList.length > 0) {

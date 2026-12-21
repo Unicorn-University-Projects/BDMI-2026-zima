@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
+import audit from "../../utils/audit-client.js";
 import { getOwnedSportsGround } from "../../utils/ownership.js";
 import { forbidden, invalidDtoIn, normalizeText, trimDtoIn, unauthenticated } from "../../utils/validation.js";
 
@@ -83,6 +84,18 @@ async function rejectAbl(req, res) {
         params: { id: reservation.id, state: reservation.state },
       });
     }
+
+    await audit.record({
+      entityType: "reservation",
+      entityId: reservation.id,
+      action: "status_change",
+      userId,
+      changes: {
+        status: { from: reservation.state, to: updated.state },
+        cancelledBy: "operator_reject",
+        rejectionReason,
+      },
+    });
 
     const dtoOut = { reservation: updated };
     if (unsupportedKeyList.length > 0) {
