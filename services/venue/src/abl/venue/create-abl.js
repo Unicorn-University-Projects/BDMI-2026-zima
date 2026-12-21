@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import venueDao from "../../dao/venue-dao.js";
+import audit from "../../utils/audit-client.js";
 import { invalidDtoIn, normalizeText, trimDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -84,6 +85,14 @@ async function createAbl(req, res) {
       noteForAthletes,
       email,
       phone,
+    });
+
+    await audit.record({
+      entityType: "venue",
+      entityId: venue.id,
+      action: "create",
+      userId: operatorId,
+      changes: { name: venue.name },
     });
 
     const dtoOut = { venue };

@@ -12,7 +12,8 @@ info:
     **Profily** (`x-profiles` u každého příkazu):
     - `Public` – bez tokenu,
     - `Authenticated` – jakýkoli přihlášený uživatel s rolí,
-    - `Athlete` / `Operator` – jen sportovec / provozovatel.
+    - `Athlete` / `Operator` – jen sportovec / provozovatel,
+    - `System` – jen jiné služby se systémovým klíčem; přes gateway vrátí vždy 403.
 
     Uživatel bez zvolené role smí volat jen `auth/user/getMe` a `auth/user/setRole`,
     ostatní chráněné příkazy vrátí 403 `user/roleNotSet`.
@@ -31,6 +32,8 @@ tags:
     description: Vyhledávání volných termínů a rezervace
   - name: review
     description: Hodnocení sportovišť po proběhlé rezervaci
+  - name: audit
+    description: Interní auditní log (volají jen služby)
 
 paths:
   # ---------- auth ----------
@@ -862,6 +865,59 @@ paths:
                   warnings: { $ref: "#/components/schemas/Warnings" }
         "400": { $ref: "#/components/responses/RatingInvalidDtoIn" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ---------- audit ----------
+  /audit/audit/create:
+    post:
+      tags: [audit]
+      summary: Uloží záznam o změně do auditního logu (NP-04)
+      description: |
+        Interní příkaz. Volají ho služby venue a booking napřímo (`POST {AUDIT_URL}/audit/create`)
+        s hlavičkou `X-System-Key`, ne přes gateway. Přes gateway vrátí vždy 403.
+        Záznam se uloží do tabulky `audit_log`.
+
+        Zapisované akce: areál `create`, `update` (v `changes` jen změněná pole `{ pole: { from, to } }`)
+        a `delete`; rezervace `create` a `status_change` (potvrzení, zamítnutí, zrušení,
+        v `changes` `{ status: { from, to } }`).
+      x-profiles: [System]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entityType, entityId, action]
+              properties:
+                entityType: { type: string, enum: [user, venue, sports_ground, price_list, opening_hours, reservation, rating] }
+                entityId: { type: string, format: uuid }
+                action: { type: string, enum: [create, update, delete, status_change] }
+                userId: { type: [string, "null"], format: uuid, description: "Kdo změnu provedl, null = systém" }
+                changes: { type: [object, "null"], example: { status: { from: created, to: confirmed } } }
+      responses:
+        "201":
+          description: Záznam uložen
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  auditLog:
+                    type: object
+                    properties:
+                      id: { type: string, format: uuid }
+                      userId: { type: [string, "null"], format: uuid }
+                      entityType: { type: string }
+                      entityId: { type: string, format: uuid }
+                      action: { type: string }
+                      changes: { type: [object, "null"] }
+                      createdAt: { type: string, format: date-time }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "400":
+          description: "`audit/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
 components:

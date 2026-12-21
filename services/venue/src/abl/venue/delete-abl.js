@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import venueDao from "../../dao/venue-dao.js";
+import audit from "../../utils/audit-client.js";
 import { invalidDtoIn, trimDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -72,6 +73,14 @@ async function deleteAbl(req, res) {
     }
 
     await venueDao.deleteById(venue.id);
+
+    await audit.record({
+      entityType: "venue",
+      entityId: venue.id,
+      action: "delete",
+      userId,
+      changes: { name: venue.name },
+    });
 
     const dtoOut = { venue };
     if (unsupportedKeyList.length > 0) {
