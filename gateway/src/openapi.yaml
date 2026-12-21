@@ -735,7 +735,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "`reservation/confirm/invalidState`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`reservation/confirm/invalidState`, `reservation/confirm/slotInPast` (termín už začal)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /booking/reservation/reject:
     post:
@@ -759,7 +759,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "`reservation/reject/invalidState`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`reservation/reject/invalidState`, `reservation/reject/slotInPast` (termín už začal)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /booking/reservation/cancel:
     post:

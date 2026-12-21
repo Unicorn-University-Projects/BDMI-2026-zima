@@ -88,6 +88,25 @@ function venueLine(venue) {
     .join(' · ');
 }
 
+// Vybrané sloty se spojí do souvislých bloků: 12:00 a 14:00 jsou dva bloky (12:00–13:00, 14:00–15:00),
+// 12:00, 13:00 a 14:00 jeden blok 12:00–15:00. Hodina mezi nesouvislými sloty tak nepůsobí jako vybraná.
+function groupSelectedBlocks(slots) {
+  const blocks = [];
+  for (const slot of slots) {
+    const last = blocks[blocks.length - 1];
+    if (last && last.to === slot.startTime) {
+      last.to = slot.endTime;
+    } else {
+      blocks.push({ from: slot.startTime, to: slot.endTime });
+    }
+  }
+  return blocks;
+}
+
+function slotCountLabel(count) {
+  return `${count} ${count < 5 ? 'sloty' : 'slotů'}`;
+}
+
 function AthleteSportsGroundDetailContent() {
   const { sportsGroundId } = useParams();
   const [searchParams] = useSearchParams();
@@ -223,10 +242,7 @@ function AthleteSportsGroundDetailContent() {
   const slotList = availability.data?.slotList ?? [];
   const selectedTotal = selectedSlots.reduce((sum, slot) => sum + Number(slot.price ?? 0), 0);
   const selectedHasPeak = selectedSlots.some((slot) => slot.isPeak);
-  const selectedFrom = selectedSlots[0]?.startTime;
-  const selectedTo = selectedSlots.length
-    ? selectedSlots[selectedSlots.length - 1].endTime
-    : null;
+  const selectedBlocks = groupSelectedBlocks(selectedSlots);
   const tags = ground
     ? [ground.sportName, ground.surface, COVER_TYPES[ground.coverType]].filter(Boolean)
     : [];
@@ -415,8 +431,11 @@ function AthleteSportsGroundDetailContent() {
                 {selectedSlots.length > 0 && (
                   <div className="sgd-summary">
                     <strong>
-                      {shortDateLabel(date)} · {timeLabel(selectedFrom)}–{timeLabel(selectedTo)}
-                      {selectedSlots.length > 1 ? ` (${selectedSlots.length} sloty)` : ''}
+                      {shortDateLabel(date)} ·{' '}
+                      {selectedBlocks
+                        .map((block) => `${timeLabel(block.from)}–${timeLabel(block.to)}`)
+                        .join(', ')}
+                      {selectedSlots.length > 1 ? ` (${slotCountLabel(selectedSlots.length)})` : ''}
                     </strong>
                     <span>
                       {formatPrice(selectedTotal)}

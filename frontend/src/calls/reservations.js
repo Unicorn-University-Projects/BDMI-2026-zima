@@ -1,5 +1,6 @@
 import { apiFetch } from './api';
 import { addOneHour } from '../utils/reservation';
+import { isSlotInPast } from '../utils/slotDates';
 import { listVenues } from './venues';
 
 // ==========================================
@@ -177,7 +178,11 @@ export async function countPendingReservations(today) {
   );
 
   return results.reduce(
-    (sum, result) => sum + (result.status === 'fulfilled' ? result.value.length : 0),
+    (sum, result) =>
+      sum +
+      (result.status === 'fulfilled'
+        ? result.value.filter(item => !isSlotInPast(item.date, item.startTime)).length
+        : 0),
     0
   );
 }

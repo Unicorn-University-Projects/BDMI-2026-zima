@@ -251,3 +251,43 @@ test("create with startTimeList rejects when any slot is taken", async () => {
   assert.equal(created.body.code, "reservation/create/slotUnavailable");
   assert.equal(created.body.params.startTime, "11:00");
 });
+
+test("confirm and reject work only for a slot that has not started yet", async () => {
+  // Pevný čas testů: pondělí 23. 11. 2026 10:30
+  const future = seedReservation({ date: "2026-11-23", startTime: "11:00", state: "created" });
+  const confirmed = await booking.call("/reservation/confirm", { headers: OPERATOR, body: { id: future } });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.equal(confirmed.body.reservation.state, "confirmed");
+
+  const futureReject = seedReservation({ date: "2026-11-24", startTime: "09:00", state: "created" });
+  const rejected = await booking.call("/reservation/reject", {
+    headers: OPERATOR,
+    body: { id: futureReject, rejectionReason: "obsazeno" },
+  });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+});
+
+test("confirm of a reservation in the past returns 409 and keeps the state", async () => {
+  const pastDay = seedReservation({ date: "2026-11-22", startTime: "18:00", state: "created" });
+  const startedToday = seedReservation({ date: "2026-11-23", startTime: "10:00", state: "created" });
+
+  for (const id of [pastDay, startedToday]) {
+    const result = await booking.call("/reservation/confirm", { headers: OPERATOR, body: { id } });
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.code, "reservation/confirm/slotInPast");
+    assert.equal(result.body.message, "Termín už proběhl, rezervaci nelze potvrdit.");
+    assert.equal(booking.memoryStore.state.reservations.get(id).state, "created");
+  }
+});
+
+test("reject of a reservation in the past returns 409 and keeps the state", async () => {
+  const id = seedReservation({ date: "2026-11-22", startTime: "18:00", state: "created" });
+  const result = await booking.call("/reservation/reject", {
+    headers: OPERATOR,
+    body: { id, rejectionReason: "obsazeno" },
+  });
+  assert.equal(result.status, 409, JSON.stringify(result.body));
+  assert.equal(result.body.code, "reservation/reject/slotInPast");
+  assert.equal(booking.memoryStore.state.reservations.get(id).state, "created");
+  assert.equal(booking.memoryStore.state.reservations.get(id).cancelledBy, null);
+});
