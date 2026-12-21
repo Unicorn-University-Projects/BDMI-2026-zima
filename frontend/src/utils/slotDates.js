@@ -19,6 +19,31 @@ export function pragueToday() {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+// Aktuální čas v Praze: { date: "RRRR-MM-DD", time: "HH:MM" }
+export function pragueNow() {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Prague',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    })
+      .formatToParts(new Date())
+      .map((part) => [part.type, part.value])
+  );
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+
+// Slot, který už začal (nebo celý den v minulosti). Stejné pravidlo jako na backendu (isSlotInPast),
+// kde potvrzení a zamítnutí takové rezervace skončí chybou 409.
+export function isSlotInPast(date, startTime) {
+  const now = pragueNow();
+  return date < now.date || (date === now.date && startTime <= now.time);
+}
+
 function parse(date) {
   const [year, month, day] = date.split('-').map(Number);
   return { year, month, day };
