@@ -17,12 +17,11 @@ const START_HOURS = HOURS.slice(0, 24);
 const END_HOURS = HOURS.slice(1);
 
 const minutes = (s) => /^([01]\d|2[0-3]|24):00$/.test(s || '') ? Number(s.slice(0, 2)) * 60 : NaN;
-const isHour = (s) => Number.isFinite(minutes(s));
+const validHours = (from, to) => START_HOURS.includes(from) && END_HOURS.includes(to);
 
 function HourSelect({ label, options, value, onChange, invalid }) {
   return <select aria-label={label} className={invalid ? 'ohp-invalid' : ''} value={value} onChange={e => onChange(e.target.value)}>
-    {/* Uložená hodnota mimo celé hodiny by ve výběru zmizela, proto se nabídne taky. */}
-    {!options.includes(value) && value && <option value={value}>{value}</option>}
+    {!options.includes(value) && <option disabled value={value}>Vyber hodinu</option>}
     {options.map(hour => <option key={hour} value={hour}>{hour}</option>)}
   </select>;
 }
@@ -96,14 +95,14 @@ export default function OpeningHoursPricing() {
     days.forEach((d, i) => {
       if (!d.enabled) return;
       // Nejdřív celá hodina, jinak by se neplatný čas hlásil jako špatné pořadí.
-      if (!isHour(d.from) || !isHour(d.to)) next[`day${i}`] = 'Zadej celou hodinu, např. 08:00.';
+      if (!validHours(d.from, d.to)) next[`day${i}`] = 'Zadej celou hodinu, např. 08:00.';
       else if (!(minutes(d.from) < minutes(d.to))) next[`day${i}`] = 'Konec musí být později než začátek.';
     });
     if (!Number.isFinite(Number(regularPrice)) || Number(regularPrice) <= 0 || regularPrice.trim() === '') next.regularPrice = 'Zadej cenu větší než 0 Kč.';
     if (hasPeak) {
       if (!Number.isFinite(Number(peakPrice)) || Number(peakPrice) <= 0 || peakPrice.trim() === '') next.peakPrice = 'Zadej cenu větší než 0 Kč.';
       if (!peakDays.length) next.peakDays = 'Vyber alespoň jeden den špičky.';
-      if (!isHour(peakFrom) || !isHour(peakTo)) next.peakTime = 'Zadej celou hodinu, např. 17:00.';
+      if (!validHours(peakFrom, peakTo)) next.peakTime = 'Zadej celou hodinu, např. 17:00.';
       else if (!(minutes(peakFrom) < minutes(peakTo))) next.peakTime = 'Konec špičky musí být později než začátek.';
       else if (peakDays.some(day => {
         const d = days[day - 1];
@@ -145,7 +144,7 @@ export default function OpeningHoursPricing() {
     <form onSubmit={save} noValidate>
       <div className="ohp-columns">
         <section className="ohp-card ohp-hours">
-          <h2>Otevírací doba</h2><p className="ohp-hint">Konec musí být později než začátek.</p>
+          <h2>Otevírací doba</h2><p className="ohp-hint">Vyber celé hodiny. Pro zavření o půlnoci zvol 24:00.</p>
           <div className="ohp-day-list">{days.map((day, i) => <div className="ohp-day-row" key={day.dayOfWeek}>
             <label className="ohp-day-label"><input type="checkbox" checked={day.enabled} onChange={e => changeDay(i, { enabled: e.target.checked })}/><span className="ohp-switch"/><strong>{DAY_NAMES[i]}</strong></label>
             {day.enabled ? <div className="ohp-day-times"><HourSelect label={`${DAY_NAMES[i]} od`} options={START_HOURS} value={day.from} invalid={!!errors[`day${i}`]} onChange={from => changeDay(i, { from })}/><span>–</span><HourSelect label={`${DAY_NAMES[i]} do`} options={END_HOURS} value={day.to} invalid={!!errors[`day${i}`]} onChange={to => changeDay(i, { to })}/></div> : <span className="ohp-closed">Zavřeno</span>}
