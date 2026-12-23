@@ -141,6 +141,14 @@
   text-align: center;
 }
 
+/* Krátká poznámka nad seznamem – na rozdíl od zprávy nenahrazuje obsah,
+   jen vysvětlí, proč u karet chybí hodnocení. */
+.my-reservations-note {
+  margin-bottom: 16px;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+
 .my-reservations-dialog {
   width: min(calc(100% - 32px), 440px);
   max-height: calc(100% - 32px);

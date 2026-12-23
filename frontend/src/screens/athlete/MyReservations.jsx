@@ -86,7 +86,7 @@ function OwnRating({ rating }) {
   );
 }
 
-function ReservationCard({ now, reservation, onShow, rating }) {
+function ReservationCard({ now, reservation, onShow, rating, ratingsKnown }) {
   const { sportsGroundName, state } = reservation;
   const place = reservationPlace(reservation);
 
@@ -101,12 +101,14 @@ function ReservationCard({ now, reservation, onShow, rating }) {
       {place && <p>{place}</p>}
       <ReservationFacts reservation={reservation} />
       {/* Hodnotit jde jen proběhlá rezervace, a každá nejvýš jednou.
-          Jakmile hodnocení existuje, karta ho ukáže místo tlačítka. */}
+          Jakmile hodnocení existuje, karta ho ukáže místo tlačítka.
+          Dokud se hodnocení nenačtou, tlačítko se nenabízí – nevíme, jestli
+          rezervace ohodnocená není. */}
       {rating && <OwnRating rating={rating} />}
 
       <div className="my-reservations-actions">
         <button type="button" className="ps-btn ps-btn-outline" onClick={onShow}>Zobrazit</button>
-        {state === 'completed' && !rating && (
+        {state === 'completed' && ratingsKnown && !rating && (
           <Link className="ps-btn ps-btn-primary" to={`/moje-rezervace/${reservation.id}/hodnoceni`}>
             Ohodnotit
           </Link>
@@ -321,10 +323,12 @@ export default function MyReservations() {
   const [reservations, setReservations] = useState(null);
   const [error, setError] = useState('');
   const [selection, setSelection] = useState(null);
-  // reservationId → hodnocení. Prázdná mapa znamená „zatím nevíme“
-  // i „nic ohodnoceného“ – karta v obou případech nabídne hodnocení
-  // a případné druhé odeslání odmítne backend.
-  const [ratings, setRatings] = useState(new Map());
+  // reservationId → hodnocení, dokud se nenačtou, je tu null. Prázdná
+  // mapa znamená „nic ohodnoceného“, null „zatím nevíme“ – hodnotit se
+  // nabízí jen ve druhém případě, jinak by se nabídlo i u rezervace,
+  // která hodnocení má.
+  const [ratings, setRatings] = useState(null);
+  const [ratingsFailed, setRatingsFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -335,9 +339,16 @@ export default function MyReservations() {
 
         // Hodnocení dává smysl hledat jen u proběhlých rezervací.
         const done = items.filter(item => item.state === 'completed').map(item => item.id);
-        return mapRatingsByReservation(done, controller.signal).then(found => {
-          if (!controller.signal.aborted) setRatings(found);
-        });
+        return mapRatingsByReservation(done, controller.signal)
+          .then(found => {
+            if (!controller.signal.aborted) setRatings(found);
+          })
+          // Nedostupná review služba nemá shodit celý přehled rezervací,
+          // jen se u proběhlých nenabídne hodnocení.
+          .catch(e => {
+            if (controller.signal.aborted || e.name === 'AbortError') return;
+            setRatingsFailed(true);
+          });
       })
       .catch(error => {
         if (controller.signal.aborted) return;
@@ -380,6 +391,8 @@ export default function MyReservations() {
 
   function retry() {
     setError('');
+    setRatings(null);
+    setRatingsFailed(false);
     setAttempt(value => value + 1);
   }
 
@@ -411,6 +424,13 @@ export default function MyReservations() {
             <Link to="/moje-rezervace" aria-current={!history ? 'page' : undefined}>Nadcházející</Link>
             <Link to="?zobrazeni=historie" aria-current={history ? 'page' : undefined}>Historie</Link>
           </nav>
+          {/* Hodnocení se týká jen proběhlých rezervací, proto hláška
+              jen v historii – tam chybí tlačítko „Ohodnotit“. */}
+          {ratingsFailed && history && (
+            <p className="my-reservations-note" role="status">
+              Hodnocení se teď nepodařilo načíst, hodnotit zkus prosím později.
+            </p>
+          )}
           {error ? (
             <div className="my-reservations-message" role="alert">
               <p>{error}</p>
@@ -431,7 +451,8 @@ export default function MyReservations() {
                   now={now}
                   key={reservation.id}
                   reservation={reservation}
-                  rating={ratings.get(reservation.id)}
+                  rating={ratings?.get(reservation.id)}
+                  ratingsKnown={Boolean(ratings)}
                   onShow={() => setSelection(reservation)}
                 />
               ))}
