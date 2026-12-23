@@ -130,6 +130,25 @@
   font-weight: 700;
 }
 
+.athlete-topbar-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-8);
+  height: 36px;
+  padding: 0 var(--spacing-12);
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  font-size: 15px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.athlete-topbar-logout:hover {
+  background: var(--color-action-subtle);
+  color: var(--color-text-primary);
+}
+
 /* ---------- Karta vyhledávání ---------- */
 
 /* Úvodní obrazovka má obsah 960 px, výsledky 1200 px – jinak je karta
@@ -209,6 +228,19 @@
   line-height: 20px;
   color: var(--color-text-primary);
   appearance: none;
+}
+
+/* Šipka vedle selectu vypadá jako jeho součást, ale je to jen sousední
+   ikona – klik na ni nabídku neotevřel a select působil, že nereaguje.
+   Select se proto roztáhne i pod šipku (odsazení textu drží padding)
+   a ikony kliknutí propustí na něj. */
+.search-input select {
+  margin-right: -26px;
+  padding-right: 26px;
+}
+
+.search-input svg {
+  pointer-events: none;
 }
 
 .search-submit {
@@ -514,6 +546,14 @@
   .athlete-topbar-avatar {
     width: 32px;
     height: 32px;
+  }
+
+  .athlete-topbar-logout {
+    padding: 0 var(--spacing-8);
+  }
+
+  .athlete-topbar-logout-text {
+    display: none;
   }
 
 }
