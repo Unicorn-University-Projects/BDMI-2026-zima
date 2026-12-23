@@ -1,8 +1,9 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import playspotLogo from '../../assets/playspot-logo.png';
 import Icon from '../Icons';
+import { clearToken } from '../../calls/api';
 import { useCurrentUser } from '../../providers/CurrentUserProvider';
 
 // ==========================================
@@ -11,9 +12,19 @@ import { useCurrentUser } from '../../providers/CurrentUserProvider';
 //
 // Sportovec má podle návrhu horní lištu (provozovatel boční panel).
 // Stejnou lištu bude mít i úvodní obrazovka, až se sjednotí s App.jsx.
+//
+// Odhlášení patří do lišty, ne jen na úvodní obrazovku: lištu mají
+// všechny obrazovky sportovce, takže se odhlásí odkudkoli. Značka
+// s iniciálami zůstává jen popiskem, akce je na tlačítku.
 
 export default function AthleteTopBar({ active = 'hledat' }) {
   const { initials, fullName } = useCurrentUser();
+  const navigate = useNavigate();
+
+  function odhlasit() {
+    clearToken();
+    navigate('/prihlaseni', { replace: true });
+  }
 
   return (
     <header className="athlete-topbar">
@@ -53,6 +64,17 @@ export default function AthleteTopBar({ active = 'hledat' }) {
         <span className="athlete-topbar-avatar" title={fullName}>
           {initials}
         </span>
+
+        <button
+          type="button"
+          className="athlete-topbar-logout"
+          onClick={odhlasit}
+          title="Odhlásit se"
+        >
+          <Icon name="logout" size={18} />
+          {/* Na telefonu zůstane jen ikona, na řádek se text nevejde. */}
+          <span className="athlete-topbar-logout-text">Odhlásit se</span>
+        </button>
       </div>
     </header>
   );
