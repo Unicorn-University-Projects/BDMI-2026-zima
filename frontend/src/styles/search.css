@@ -230,6 +230,19 @@
   appearance: none;
 }
 
+/* Šipka vedle selectu vypadá jako jeho součást, ale je to jen sousední
+   ikona – klik na ni nabídku neotevřel a select působil, že nereaguje.
+   Select se proto roztáhne i pod šipku (odsazení textu drží padding)
+   a ikony kliknutí propustí na něj. */
+.search-input select {
+  margin-right: -26px;
+  padding-right: 26px;
+}
+
+.search-input svg {
+  pointer-events: none;
+}
+
 .search-submit {
   display: inline-flex;
   align-items: center;
