@@ -58,7 +58,12 @@ function RateReservationContent() {
 
     Promise.all([
       listMyReservations(controller.signal),
-      mapRatingsByReservation([reservationId], controller.signal)
+      // Dokud hodnocení nejde ověřit, formulář se nenabídne – jinak by ho
+      // sportovec vyplnil zbytečně a review služba odeslání odmítla.
+      mapRatingsByReservation([reservationId], controller.signal).catch(e => {
+        if (e.name === 'AbortError') throw e;
+        throw new Error('Hodnocení se teď nepodařilo ověřit. Zkus to prosím později.');
+      })
     ])
       .then(([itemList, found]) => {
         setReservation(itemList.find(item => item.id === reservationId) ?? null);
