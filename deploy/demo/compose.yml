@@ -1,0 +1,173 @@
+# Demo PlaySpot na VPS. Spouští se skriptem ./playspot, ne přímo.
+# Hodnoty ${...} doplní skript z .env (tajemství) a TAG (nasazený commit).
+name: playspot-demo
+
+x-app: &app
+  restart: unless-stopped
+  user: "1000:1000"
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 100
+  # Pevný strop paměti; kdyby serveru došla, jádro ukončí nejdřív demo, ne jiné služby.
+  mem_limit: 80m
+  oom_score_adj: 500
+  cpus: 0.5
+  networks: ["backend"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "5m", max-file: "2" }
+
+x-health: &health
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 40s
+  start_interval: 2s
+
+x-db: &db
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_NAME: playspot_demo
+  DB_USER: playspot_demo
+  DB_PASSWORD: ${DB_PASSWORD:?}
+  NODE_ENV: production
+  NODE_OPTIONS: --max-old-space-size=48
+
+services:
+  # Jediný kontejner dostupný zvenku, a to jen z tohoto stroje (Apache).
+  web:
+    <<: *app
+    image: playspot-demo/web:${TAG:?}
+    build:
+      context: ./src/frontend
+      dockerfile: ../../web/Dockerfile
+      args: { COMMIT: "${TAG}" }
+    user: "101:101"
+    mem_limit: 32m
+    ports: ["127.0.0.1:${WEB_PORT:-8088}:8080"]
+    volumes: ["./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    networks: ["backend", "edge"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/version.txt"]
+
+  gateway:
+    <<: *app
+    image: playspot-demo/gateway:${TAG}
+    build: ./src/gateway
+    environment:
+      PORT: "4000"
+      FRONTEND_URL: ${PUBLIC_URL:?}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?}
+      GATEWAY_INTERNAL_SECRET: ${GATEWAY_INTERNAL_SECRET:?}
+      AUTH_URL: http://auth:4001
+      VENUE_URL: http://venue:4002
+      BOOKING_URL: http://booking:4003
+      REVIEW_URL: http://review:4004
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=48
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"] }
+
+  auth:
+    <<: *app
+    image: playspot-demo/auth:${TAG}
+    build: ./src/services/auth
+    environment:
+      <<: *db
+      PORT: "4001"
+      FRONTEND_URL: ${PUBLIC_URL}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
+      JWT_EXPIRES_IN: 8h
+      GATEWAY_INTERNAL_SECRET: ${GATEWAY_INTERNAL_SECRET}
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/health"] }
+
+  venue:
+    <<: *app
+    image: playspot-demo/venue:${TAG}
+    build: ./src/services/venue
+    environment:
+      <<: *db
+      PORT: "4002"
+      GATEWAY_INTERNAL_SECRET: ${GATEWAY_INTERNAL_SECRET}
+      AUDIT_URL: http://audit:4005
+      SYSTEM_KEY: ${SYSTEM_KEY:?}
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4002/health"] }
+
+  booking:
+    <<: *app
+    image: playspot-demo/booking:${TAG}
+    build: ./src/services/booking
+    environment:
+      <<: *db
+      PORT: "4003"
+      GATEWAY_INTERNAL_SECRET: ${GATEWAY_INTERNAL_SECRET}
+      VENUE_URL: http://venue:4002
+      AUDIT_URL: http://audit:4005
+      SYSTEM_KEY: ${SYSTEM_KEY}
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4003/health"] }
+
+  review:
+    <<: *app
+    image: playspot-demo/review:${TAG}
+    build: ./src/services/review
+    environment:
+      <<: *db
+      PORT: "4004"
+      GATEWAY_INTERNAL_SECRET: ${GATEWAY_INTERNAL_SECRET}
+      BOOKING_URL: http://booking:4003
+      VENUE_URL: http://venue:4002
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4004/health"] }
+
+  audit:
+    <<: *app
+    image: playspot-demo/audit:${TAG}
+    build: ./src/services/audit
+    environment:
+      <<: *db
+      PORT: "4005"
+      SYSTEM_KEY: ${SYSTEM_KEY}
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4005/health"] }
+
+  # Stejná verze jako v docker-compose.yml projektu, nastavená na malou spotřebu paměti.
+  mysql:
+    <<: *app
+    image: mysql:8.0
+    user: "999:999"
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --performance-schema=OFF
+      - --max-connections=50
+      - --skip-log-bin
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    tmpfs: ["/tmp", "/var/run/mysqld:uid=999,gid=999,mode=755"]
+    pids_limit: 200
+    mem_limit: 256m
+    cpus: 1
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      MYSQL_DATABASE: playspot_demo
+      MYSQL_USER: playspot_demo
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes: ["db:/var/lib/mysql"]
+    healthcheck:
+      <<: *health
+      start_period: 120s
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER -e 'SELECT 1' $$MYSQL_DATABASE"]
+
+networks:
+  # Bez přístupu na internet a bez adresy na hostiteli: služby nevidí nic mimo demo.
+  backend:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # Jen pro publikování portu webu na 127.0.0.1, bez překladu adres směrem ven.
+  edge:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+
+volumes:
+  db:
