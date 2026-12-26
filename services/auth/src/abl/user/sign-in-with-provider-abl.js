@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import Ajv from "ajv";
 import * as oidc from "openid-client";
 import userDao from "../../dao/user-dao.js";
+import audit from "../../utils/audit-client.js";
 import token from "../../token.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
@@ -82,6 +83,10 @@ function toUserDtoOut(user) {
   };
 }
 
+function recordSignInFailed(provider, entityId = null) {
+  return audit.record({ entityType: "user", entityId, action: "sign_in_failed", changes: { method: provider } });
+}
+
 async function signInWithProviderAbl(req, res) {
   try {
     const dtoIn = req.body ?? {};
@@ -114,6 +119,7 @@ async function signInWithProviderAbl(req, res) {
       claims = tokens.claims();
     } catch (e) {
       console.error(e);
+      await recordSignInFailed(dtoIn.provider);
       return res.status(401).json({
         code: "user/signInWithProvider/providerAuthFailed",
         message: "Přihlášení přes poskytovatele se nezdařilo. Zkuste to znovu.",
@@ -123,6 +129,7 @@ async function signInWithProviderAbl(req, res) {
 
     const identity = providers[dtoIn.provider].getIdentity(claims);
     if (!identity.providerUserId) {
+      await recordSignInFailed(dtoIn.provider);
       return res.status(401).json({
         code: "user/signInWithProvider/providerAuthFailed",
         message: "Přihlášení přes poskytovatele se nezdařilo. Zkuste to znovu.",
@@ -133,9 +140,11 @@ async function signInWithProviderAbl(req, res) {
     const email = identity.email ? identity.email.toLowerCase() : null;
 
     let user = await userDao.getByAuthProvider(dtoIn.provider, providerUserId);
+    const isNewUser = !user;
 
     if (!user) {
       if (!email) {
+        await recordSignInFailed(dtoIn.provider);
         return res.status(400).json({
           code: "user/signInWithProvider/emailNotAvailable",
           message: "Poskytovatel nevrátil ověřený e-mail.",
@@ -145,6 +154,7 @@ async function signInWithProviderAbl(req, res) {
 
       const emailOwner = await userDao.getByEmail(email);
       if (emailOwner) {
+        await recordSignInFailed(dtoIn.provider, emailOwner.id);
         return res.status(409).json({
           code: "user/signInWithProvider/emailAlreadyRegistered",
           message: "Účet s tímto e-mailem už existuje. Přihlaste se e-mailem a heslem.",
@@ -172,6 +182,14 @@ async function signInWithProviderAbl(req, res) {
         throw e;
       }
     }
+
+    await audit.record({
+      entityType: "user",
+      entityId: user.id,
+      action: isNewUser ? "create" : "sign_in",
+      userId: user.id,
+      changes: { method: dtoIn.provider },
+    });
 
     const dtoOut = {
       token: token.createToken(user),

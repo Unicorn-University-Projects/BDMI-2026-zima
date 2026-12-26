@@ -3,6 +3,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
+import audit from "../../utils/audit-client.js";
 import token from "../../token.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
@@ -63,6 +64,13 @@ async function registerAbl(req, res) {
       termsAcceptedAt: now,
       passwordHash,
       passwordChangedAt: now,
+    });
+    await audit.record({
+      entityType: "user",
+      entityId: user.id,
+      action: "create",
+      userId: user.id,
+      changes: { role: user.role, method: "password" },
     });
 
     const dtoOut = {

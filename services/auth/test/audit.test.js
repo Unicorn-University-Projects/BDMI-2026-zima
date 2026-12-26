@@ -1,0 +1,169 @@
+import crypto from "node:crypto";
+import http from "node:http";
+import { test, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import bcrypt from "bcryptjs";
+import { startAuth, USER_ID } from "./helpers.js";
+
+const EMAIL = "petra@test.cz";
+const PASSWORD = "Heslo123!";
+const NEW_PASSWORD = "NoveHeslo456!";
+const SYSTEM_KEY = "testovaci-systemovy-klic";
+
+async function startFakeAudit() {
+  const recordList = [];
+  const state = { failure: false };
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    recordList.push({ path: req.url, systemKey: req.headers["x-system-key"], body: JSON.parse(body) });
+    res.writeHead(state.failure ? 500 : 201, { "Content-Type": "application/json" });
+    res.end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    recordList,
+    state,
+    close() {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+const audit = await startFakeAudit();
+process.env.AUDIT_URL = audit.url;
+process.env.SYSTEM_KEY = SYSTEM_KEY;
+const auth = await startAuth();
+const { default: userDao } = await import("../src/dao/user-dao.js");
+
+const passwordHash = bcrypt.hashSync(PASSWORD, 4);
+let user;
+
+Object.assign(userDao, {
+  create: async (created) => (user = created),
+  get: async (id) => (user?.id === id ? user : null),
+  getByEmail: async (email) => (user?.email === email ? user : null),
+  getByPasswordResetToken: async (tokenHash) => (user?.passwordResetTokenHash === tokenHash ? user : null),
+  updateRole: async (id, role) => (user = { ...user, role }),
+  updatePassword: async (id, hash) => (user = { ...user, passwordHash: hash, passwordChangedAt: new Date() }),
+});
+
+beforeEach(() => {
+  audit.recordList.length = 0;
+  audit.state.failure = false;
+  user = {
+    id: USER_ID,
+    email: EMAIL,
+    firstName: "Petra",
+    surName: "Dvořáková",
+    phoneNumber: null,
+    role: "athlete",
+    termsAcceptedAt: new Date(),
+    passwordHash,
+    passwordChangedAt: new Date("2026-12-01T10:00:00Z"),
+  };
+});
+
+after(async () => {
+  await auth.close();
+  await audit.close();
+});
+
+function assertRecord(expected) {
+  assert.equal(audit.recordList.length, 1);
+  const [{ path, systemKey, body }] = audit.recordList;
+  assert.equal(path, "/audit/create");
+  assert.equal(systemKey, SYSTEM_KEY);
+  assert.equal(body.entityType, "user");
+  for (const [key, value] of Object.entries(expected)) assert.deepEqual(body[key], value, key);
+  const text = JSON.stringify(body);
+  for (const secret of [PASSWORD, NEW_PASSWORD, EMAIL, "$2b$"]) assert.equal(text.includes(secret), false);
+  return body;
+}
+
+test("registrace", async () => {
+  user = null;
+  const res = await auth.call("/user/register", {
+    body: { firstName: "Petra", surName: "Nová", email: EMAIL, password: PASSWORD, role: "athlete", termsAccepted: true },
+  });
+  assert.equal(res.status, 200);
+  assertRecord({
+    action: "create",
+    entityId: res.body.user.id,
+    userId: res.body.user.id,
+    changes: { role: "athlete", method: "password" },
+  });
+});
+
+test("úspěšné přihlášení", async () => {
+  const res = await auth.call("/user/signIn", { body: { email: EMAIL, password: PASSWORD } });
+  assert.equal(res.status, 200);
+  assertRecord({ action: "sign_in", entityId: USER_ID, userId: USER_ID, changes: { method: "password" } });
+});
+
+test("špatné heslo se zapíše k účtu, ale bez přihlášeného uživatele", async () => {
+  const res = await auth.call("/user/signIn", { body: { email: EMAIL, password: NEW_PASSWORD } });
+  assert.equal(res.status, 401);
+  assertRecord({ action: "sign_in_failed", entityId: USER_ID, userId: null });
+});
+
+test("neexistující e-mail se zapíše bez účtu", async () => {
+  const res = await auth.call("/user/signIn", { body: { email: "nikdo@test.cz", password: PASSWORD } });
+  assert.equal(res.status, 401);
+  assertRecord({ action: "sign_in_failed", entityId: null, userId: null });
+});
+
+test("volba role", async () => {
+  user.role = null;
+  const res = await auth.call("/user/setRole", {
+    headers: { "X-User-Id": USER_ID },
+    body: { role: "operator", termsAccepted: true },
+  });
+  assert.equal(res.status, 200);
+  assertRecord({ action: "update", userId: USER_ID, changes: { role: { from: null, to: "operator" } } });
+});
+
+test("změna hesla", async () => {
+  const res = await auth.call("/user/setPassword", {
+    headers: { "X-User-Id": USER_ID },
+    body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+  });
+  assert.equal(res.status, 200);
+  const { changes } = assertRecord({ action: "update", entityId: USER_ID, userId: USER_ID });
+  assert.deepEqual(changes, {
+    passwordChangedAt: { from: "2026-12-01T10:00:00.000Z", to: res.body.passwordChangedAt },
+  });
+});
+
+test("obnova hesla přes odkaz", async () => {
+  const token = "a".repeat(64);
+  user.passwordResetTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  user.passwordResetExpiresAt = new Date(Date.now() + 60_000);
+  const res = await auth.call("/user/resetPassword", { body: { token, newPassword: NEW_PASSWORD } });
+  assert.equal(res.status, 200);
+  const { changes } = assertRecord({ action: "update", entityId: USER_ID, userId: USER_ID });
+  assert.equal(changes.method, "resetLink");
+  assert.equal(JSON.stringify(changes).includes(token), false);
+});
+
+test("odmítnutá změna hesla se jako změna nezapíše", async () => {
+  const res = await auth.call("/user/setPassword", {
+    headers: { "X-User-Id": USER_ID },
+    body: { currentPassword: "spatne-heslo", newPassword: NEW_PASSWORD },
+  });
+  assert.equal(res.status, 400);
+  assert.equal(audit.recordList.length, 0);
+});
+
+test("výpadek auditu přihlášení nezastaví", async () => {
+  audit.state.failure = true;
+  const failing = await auth.call("/user/signIn", { body: { email: EMAIL, password: PASSWORD } });
+  assert.equal(failing.status, 200);
+
+  process.env.AUDIT_URL = "http://127.0.0.1:1";
+  const unreachable = await auth.call("/user/signIn", { body: { email: EMAIL, password: PASSWORD } });
+  process.env.AUDIT_URL = audit.url;
+  assert.equal(unreachable.status, 200);
+});

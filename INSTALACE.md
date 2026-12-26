@@ -122,9 +122,9 @@ Audit service přijímá jen požadavky s hlavičkou `X-System-Key`. Vygenerujte
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-a vložte ho do `services/audit/.env` jako `SYSTEM_KEY=...`. Stejnou hodnotu vložte jako `SYSTEM_KEY=...` i do `services/venue/.env` a `services/booking/.env` – tyto služby do auditu zapisují změny areálů a rezervací.
+a vložte ho do `services/audit/.env` jako `SYSTEM_KEY=...`. Stejnou hodnotu vložte jako `SYSTEM_KEY=...` i do `services/auth/.env`, `services/venue/.env`, `services/booking/.env` a `services/review/.env` – tyto služby do auditu zapisují registrace, přihlášení, změny hesla, areálů a rezervací a nová hodnocení.
 
-Audit service ukládá záznamy do tabulky `audit_log`. Ve sdílené DB už existuje, v Dockeru ji vytvoří `services/audit/db/init.sql`.
+Audit service ukládá záznamy do tabulky `audit_log`. Ve sdílené DB už existuje, v Dockeru ji vytvoří `services/audit/db/init.sql`. Starší tabulka potřebuje migraci `db/migrations/005_audit_log_sign_in.sql`, bez ní se nezapíšou přihlášení (samotné přihlášení funguje dál).
 
 ### 4.4 Připojení k databázi
 
@@ -162,7 +162,7 @@ Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD`
 | | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URI` | nevyplněno | volitelné, přihlášení přes Microsoft |
 | `services/review/.env` | `GATEWAY_INTERNAL_SECRET` | stejná hodnota jako v `gateway/.env` | služba přijme jen požadavky z gateway; bez této proměnné se nespustí |
 | | `BOOKING_URL` | `http://127.0.0.1:4003` | adresa Booking service, přes kterou Review ověřuje autora a stav rezervace (v Dockeru ji přepíše `docker-compose.yml`) |
-| `services/venue/.env`, `services/booking/.env` | `AUDIT_URL` | `http://127.0.0.1:4005` | adresa Audit service pro zápis změn (v Dockeru ji přepíše `docker-compose.yml`); bez ní se audit nezapisuje |
+| `services/auth/.env`, `services/venue/.env`, `services/booking/.env`, `services/review/.env` | `AUDIT_URL` | `http://127.0.0.1:4005` | adresa Audit service pro zápis změn (v Dockeru ji přepíše `docker-compose.yml`); bez ní se audit nezapisuje |
 | | `SYSTEM_KEY` | stejná hodnota jako v `services/audit/.env` | systémový klíč pro zápis do auditu |
 | `frontend/.env` | `VITE_API_URL` | `http://localhost:4000` | adresa gateway, kterou volá frontend |
 
@@ -234,6 +234,10 @@ mysql -u rezervace_app -p rezervace_sportovist < services/booking/db/init.sql
 mysql -u rezervace_app -p rezervace_sportovist < services/review/db/init.sql
 ```
 
+```bash
+mysql -u rezervace_app -p rezervace_sportovist < services/audit/db/init.sql
+```
+
 Pokud už databáze běží ze staršího schématu (Docker volume / sdílená týmová DB), spusťte i idempotentní migrace ze složky `db/migrations/`:
 
 ```bash
@@ -244,7 +248,11 @@ mysql -u USER -p rezervace_sportovist < db/migrations/001_sync_venue_schema.sql
 mysql -u USER -p rezervace_sportovist < db/migrations/002_reservations_cancelled_at.sql
 ```
 
-Migrace `002` přidává sloupec `reservations.cancelledAt`. Účet aplikace často nemá `ALTER TABLE` – v tom případě ji musí spustit správce DB.
+```bash
+mysql -u USER -p rezervace_sportovist < db/migrations/005_audit_log_sign_in.sql
+```
+
+Migrace `002` přidává sloupec `reservations.cancelledAt`, migrace `005` povoluje v tabulce `audit_log` záznamy o přihlášení. Účet aplikace často nemá `ALTER TABLE` – v tom případě je musí spustit správce DB.
 
 Případně můžete použít sdílenou týmovou databázi, přístupové údaje vám dá správce týmu.
 
