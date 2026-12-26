@@ -2,6 +2,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
+import audit from "../../utils/audit-client.js";
 import token from "../../token.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
@@ -34,12 +35,26 @@ async function signInAbl(req, res) {
     const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
     const passwordMatches = await bcrypt.compare(dtoIn.password, passwordHash);
     if (!user || !user.passwordHash || !passwordMatches) {
+      await audit.record({
+        entityType: "user",
+        entityId: user?.id ?? null,
+        action: "sign_in_failed",
+        changes: { method: "password" },
+      });
       return res.status(401).json({
         code: "user/signIn/invalidCredentials",
         message: "Nesprávný e-mail nebo heslo.",
         params: {},
       });
     }
+
+    await audit.record({
+      entityType: "user",
+      entityId: user.id,
+      action: "sign_in",
+      userId: user.id,
+      changes: { method: "password" },
+    });
 
     const dtoOut = {
       token: token.createToken(user),

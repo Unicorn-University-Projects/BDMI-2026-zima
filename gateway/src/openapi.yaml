@@ -873,13 +873,16 @@ paths:
       tags: [audit]
       summary: Uloží záznam o změně do auditního logu (NP-04)
       description: |
-        Interní příkaz. Volají ho služby venue a booking napřímo (`POST {AUDIT_URL}/audit/create`)
+        Interní příkaz. Volají ho služby auth, venue, booking a review napřímo (`POST {AUDIT_URL}/audit/create`)
         s hlavičkou `X-System-Key`, ne přes gateway. Přes gateway vrátí vždy 403.
         Záznam se uloží do tabulky `audit_log`.
 
         Zapisované akce: areál `create`, `update` (v `changes` jen změněná pole `{ pole: { from, to } }`)
         a `delete`; rezervace `create` a `status_change` (potvrzení, zamítnutí, zrušení,
-        v `changes` `{ status: { from, to } }`).
+        v `changes` `{ status: { from, to } }`); uživatel `create` (registrace), `sign_in`,
+        `sign_in_failed` a `update` (volba role, změna a obnova hesla); hodnocení `create`.
+        U `sign_in_failed` je `userId` null a `entityId` je účet, na který se někdo zkoušel přihlásit,
+        nebo null, když účet neexistuje.
       x-profiles: [System]
       requestBody:
         required: true
@@ -890,8 +893,8 @@ paths:
               required: [entityType, entityId, action]
               properties:
                 entityType: { type: string, enum: [user, venue, sports_ground, price_list, opening_hours, reservation, rating] }
-                entityId: { type: string, format: uuid }
-                action: { type: string, enum: [create, update, delete, status_change] }
+                entityId: { type: [string, "null"], format: uuid, description: "Null jen u akce `sign_in_failed`" }
+                action: { type: string, enum: [create, update, delete, status_change, sign_in, sign_in_failed] }
                 userId: { type: [string, "null"], format: uuid, description: "Kdo změnu provedl, null = systém" }
                 changes: { type: [object, "null"], example: { status: { from: created, to: confirmed } } }
       responses:
@@ -908,7 +911,7 @@ paths:
                       id: { type: string, format: uuid }
                       userId: { type: [string, "null"], format: uuid }
                       entityType: { type: string }
-                      entityId: { type: string, format: uuid }
+                      entityId: { type: [string, "null"], format: uuid }
                       action: { type: string }
                       changes: { type: [object, "null"] }
                       createdAt: { type: string, format: date-time }

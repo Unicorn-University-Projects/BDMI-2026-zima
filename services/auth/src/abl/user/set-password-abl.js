@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
+import audit from "../../utils/audit-client.js";
 import token from "../../token.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
@@ -57,6 +58,14 @@ async function setPasswordAbl(req, res) {
 
     const passwordHash = await bcrypt.hash(dtoIn.newPassword, 10);
     const updatedUser = await userDao.updatePassword(userId, passwordHash);
+
+    await audit.record({
+      entityType: "user",
+      entityId: userId,
+      action: "update",
+      userId,
+      changes: { passwordChangedAt: { from: user.passwordChangedAt, to: updatedUser.passwordChangedAt } },
+    });
 
     const dtoOut = {
       hasPassword: true,

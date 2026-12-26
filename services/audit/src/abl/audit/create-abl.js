@@ -11,18 +11,20 @@ addFormats(ajv);
 
 // Hodnoty odpovídají výčtům ve sloupcích tabulky audit_log.
 const ENTITY_TYPES = ["user", "venue", "sports_ground", "price_list", "opening_hours", "reservation", "rating"];
-const ACTIONS = ["create", "update", "delete", "status_change"];
+const ACTIONS = ["create", "update", "delete", "status_change", "sign_in", "sign_in_failed"];
 
 const schema = {
   type: "object",
   properties: {
     entityType: { type: "string", enum: ENTITY_TYPES },
-    entityId: { type: "string", format: "uuid" },
+    entityId: { type: ["string", "null"], format: "uuid" },
     action: { type: "string", enum: ACTIONS },
     userId: { type: ["string", "null"], format: "uuid" },
     changes: { type: ["object", "null"] },
   },
   required: ["entityType", "entityId", "action"],
+  if: { type: "object", properties: { action: { const: "sign_in_failed" } } },
+  else: { type: "object", properties: { entityId: { type: "string" } } },
   additionalProperties: true,
 };
 

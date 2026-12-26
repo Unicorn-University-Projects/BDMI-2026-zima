@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import Ajv from "ajv";
 import bcrypt from "bcryptjs";
 import userDao from "../../dao/user-dao.js";
+import audit from "../../utils/audit-client.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -37,6 +38,17 @@ async function resetPasswordAbl(req, res) {
 
     const passwordHash = await bcrypt.hash(dtoIn.newPassword, 10);
     const updatedUser = await userDao.updatePassword(user.id, passwordHash);
+
+    await audit.record({
+      entityType: "user",
+      entityId: user.id,
+      action: "update",
+      userId: user.id,
+      changes: {
+        passwordChangedAt: { from: user.passwordChangedAt, to: updatedUser.passwordChangedAt },
+        method: "resetLink",
+      },
+    });
 
     const dtoOut = {
       hasPassword: true,

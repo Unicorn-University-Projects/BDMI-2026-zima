@@ -6,6 +6,7 @@ import reservationDao, {
   BookingUnavailableError,
   ReservationAccessDeniedError,
 } from "../../dao/reservation-dao.js";
+import audit from "../../utils/audit-client.js";
 import clock from "../../utils/clock.js";
 import {
   forbidden,
@@ -92,6 +93,17 @@ async function createAbl(req, res) {
       stars: dtoIn.stars,
       comment: dtoIn.comment || null,
       createdAt: currentSecond(),
+    });
+    await audit.record({
+      entityType: "rating",
+      entityId: rating.id,
+      action: "create",
+      userId: athleteId,
+      changes: {
+        reservationId: rating.reservationId,
+        sportsGroundId: rating.sportsGroundId,
+        stars: rating.stars,
+      },
     });
     const { averageRating, ratingCount } = await ratingDao.getAverageBySportsGround(
       rating.sportsGroundId,
