@@ -62,6 +62,14 @@ function redactAthleteIds(itemList, userId) {
   });
 }
 
+function redactReservationIds(itemList) {
+  return itemList.map((item) => {
+    if (item.isMine) return item;
+    const { reservationId, ...result } = item;
+    return result;
+  });
+}
+
 async function listAbl(req, res) {
   try {
     const userId = req.get("X-User-Id");
@@ -108,7 +116,7 @@ async function listAbl(req, res) {
       ]);
       dtoOut = {
         ...page,
-        itemList: redactAthleteIds(page.itemList, userId),
+        itemList: redactReservationIds(redactAthleteIds(page.itemList, userId)),
         ...summary,
       };
     } else {
