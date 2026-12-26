@@ -24,7 +24,6 @@ test("lists ratings of a sports ground newest first with the average and count",
   );
   assert.deepEqual(result.body.itemList[2], {
     id: older.id,
-    reservationId: older.reservationId,
     sportsGroundId: GROUND.court1,
     stars: 5,
     date: "2026-11-01",
@@ -172,6 +171,23 @@ test("every signed-in user can list ratings", async () => {
   assert.equal(withoutRole.status, 403);
   assert.equal(withoutRole.body.code, "user/forbidden");
   assert.equal(withoutGateway.status, 403);
+});
+
+test("sports ground listing returns athleteId and reservationId only for own rating", async () => {
+  const mine = review.addRating({ athleteId: ATHLETE_ID, stars: 5, createdAt: "2026-11-21T09:00:00Z" });
+  review.addRating({ athleteId: OTHER_ATHLETE_ID, stars: 1, createdAt: "2026-11-22T09:00:00Z" });
+  const path = `/rating/list?sportsGroundId=${GROUND.court1}`;
+
+  const [foreignItem, mineItem] = (await review.call(path)).body.itemList;
+  assert.equal(mineItem.isMine, true);
+  assert.equal(mineItem.athleteId, ATHLETE_ID);
+  assert.equal(mineItem.reservationId, mine.reservationId);
+  assert.equal(foreignItem.isMine, false);
+  assert.equal("athleteId" in foreignItem, false);
+  assert.equal("reservationId" in foreignItem, false);
+
+  const forOperator = await review.call(path, { headers: OPERATOR });
+  assert.ok(forOperator.body.itemList.every((item) => !("athleteId" in item) && !("reservationId" in item)));
 });
 
 test("athlete listing by reservationIdList keeps only own ratings", async () => {

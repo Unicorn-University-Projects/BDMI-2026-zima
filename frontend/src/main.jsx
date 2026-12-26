@@ -15,7 +15,7 @@ import {
 
 // Přihlášení, registrace a obnova hesla (obrazovky z Figmy) a práce s tokenem
 import App from "./App";
-import { apiFetch, clearToken, getToken } from "./calls/api";
+import { SIGNED_OUT_EVENT, apiFetch, clearToken, getToken } from "./calls/api";
 import { countPendingReservations } from "./calls/reservations";
 
 // Komponenty
@@ -48,6 +48,14 @@ import "./style.css";
 
 // Hlídá přístup: bez přihlášení (bez tokenu) přesměruje na přihlašovací stránku
 function RequireAuth({ children }) {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const goToSignIn = () => navigate("/prihlaseni", { replace: true });
+    window.addEventListener(SIGNED_OUT_EVENT, goToSignIn);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, goToSignIn);
+  }, [navigate]);
+
   if (!getToken()) {
     return <Navigate to="/prihlaseni" replace />;
   }

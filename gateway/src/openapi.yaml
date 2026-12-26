@@ -1127,8 +1127,9 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        reservationId: { type: string, format: uuid }
-        athleteId: { type: string, format: uuid }
+        reservationId: { type: string, format: uuid, description: V seznamu hodnocení sportoviště jen u vlastního hodnocení. }
+        athleteId: { type: string, format: uuid, description: V seznamech jen u vlastního hodnocení. }
+        isMine: { type: boolean, description: Jen v seznamech – hodnocení patří přihlášenému uživateli. }
         sportsGroundId: { type: string, format: uuid }
         stars: { type: integer, minimum: 1, maximum: 5 }
         date: { type: string, format: date, description: Den hodnocení (Europe/Prague). }

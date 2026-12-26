@@ -723,11 +723,12 @@ test("2026-12-16 integration: rating lists enforce sports-ground visibility and 
     (item) => item.reservationId === ownReservation.body.reservation.id,
   );
   const otherListed = byGround.body.itemList.find(
-    (item) => item.reservationId === otherReservation.body.reservation.id,
+    (item) => item.id === otherRating.body.rating.id,
   );
   assert.equal(ownListed.athleteId, athleteId);
   assert.equal(ownListed.isMine, true);
   assert.equal(otherListed.athleteId, undefined);
+  assert.equal(otherListed.reservationId, undefined);
   assert.equal(otherListed.isMine, false);
 
   const byReservation = await request(
