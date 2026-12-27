@@ -47,7 +47,14 @@ Object.assign(userDao, {
   getByEmail: async (email) => (user?.email === email ? user : null),
   getByPasswordResetToken: async (tokenHash) => (user?.passwordResetTokenHash === tokenHash ? user : null),
   updateRole: async (id, role) => (user = { ...user, role }),
-  updatePassword: async (id, hash) => (user = { ...user, passwordHash: hash, passwordChangedAt: new Date() }),
+  updatePassword: async (id, hash) =>
+    (user = {
+      ...user,
+      passwordHash: hash,
+      passwordChangedAt: new Date(),
+      passwordResetTokenHash: null,
+      passwordResetExpiresAt: null,
+    }),
 });
 
 beforeEach(() => {
@@ -146,6 +153,64 @@ test("obnova hesla přes odkaz", async () => {
   const { changes } = assertRecord({ action: "update", entityId: USER_ID, userId: USER_ID });
   assert.equal(changes.method, "resetLink");
   assert.equal(JSON.stringify(changes).includes(token), false);
+});
+
+test("odkaz na obnovu hesla lze použít pouze jednou", async () => {
+  const token = "c".repeat(64);
+  user.passwordResetTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  user.passwordResetExpiresAt = new Date(Date.now() + 60_000);
+
+  const first = await auth.call("/user/resetPassword", { body: { token, newPassword: NEW_PASSWORD } });
+  const second = await auth.call("/user/resetPassword", { body: { token, newPassword: NEW_PASSWORD } });
+
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 400);
+  assert.equal(second.body.code, "user/resetPassword/invalidResetLink");
+  assert.equal(audit.recordList.length, 1);
+});
+
+test(
+  "souběžná použití odkazu obnoví heslo pouze jednou",
+  { todo: "resetPassword ověřuje token před aktualizací bez atomického nároku na jednorázové použití" },
+  async (t) => {
+    const token = "d".repeat(64);
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    user.passwordResetTokenHash = tokenHash;
+    user.passwordResetExpiresAt = new Date(Date.now() + 60_000);
+
+    let lookupCount = 0;
+    let releaseLookups;
+    const bothLookupsFinished = new Promise((resolve) => {
+      releaseLookups = resolve;
+    });
+    t.mock.method(userDao, "getByPasswordResetToken", async (requestedHash) => {
+      if (requestedHash !== tokenHash) return null;
+      lookupCount += 1;
+      if (lookupCount === 2) releaseLookups();
+      await bothLookupsFinished;
+      return user;
+    });
+
+    const results = await Promise.all([
+      auth.call("/user/resetPassword", { body: { token, newPassword: NEW_PASSWORD } }),
+      auth.call("/user/resetPassword", { body: { token, newPassword: NEW_PASSWORD } }),
+    ]);
+
+    assert.equal(results.filter((result) => result.status === 200).length, 1);
+    assert.equal(audit.recordList.length, 1);
+  },
+);
+
+test("obnovení hesla s prošlým odkazem odmítne požadavek a nezapíše audit", async () => {
+  const token = "b".repeat(64);
+  user.passwordResetTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  user.passwordResetExpiresAt = new Date(Date.now() - 1);
+
+  const res = await auth.call("/user/resetPassword", { body: { token, newPassword: NEW_PASSWORD } });
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.code, "user/resetPassword/invalidResetLink");
+  assert.equal(audit.recordList.length, 0);
 });
 
 test("odmítnutá změna hesla se jako změna nezapíše", async () => {
