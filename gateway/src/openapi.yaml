@@ -181,6 +181,31 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /auth/user/update:
+    put:
+      tags: [auth]
+      summary: Úprava vlastního profilu
+      description: |
+        Mění jméno, příjmení a telefon přihlášeného uživatele. Prázdný nebo `null`
+        `phoneNumber` telefon smaže, vynechaný ho nechá beze změny. E-mail a roli měnit nejde.
+      x-profiles: [Authenticated]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, surName]
+              properties:
+                firstName: { type: string, minLength: 1, maxLength: 100 }
+                surName: { type: string, minLength: 1, maxLength: 100 }
+                phoneNumber: { type: [string, "null"], maxLength: 21, description: "Alespoň 9 číslic, např. +420 777 123 456." }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "400": { $ref: "#/components/responses/AuthInvalidDtoIn" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /auth/user/setRole:
     post:
       tags: [auth]
@@ -1147,6 +1172,15 @@ components:
             type: object
             properties:
               token: { type: string, description: "JWT (RS256) pro hlavičku `Authorization: Bearer …`" }
+              user: { $ref: "#/components/schemas/User" }
+              warnings: { $ref: "#/components/schemas/Warnings" }
+    User:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
               user: { $ref: "#/components/schemas/User" }
               warnings: { $ref: "#/components/schemas/Warnings" }
     PasswordChanged:

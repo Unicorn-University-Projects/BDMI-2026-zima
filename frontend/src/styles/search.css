@@ -127,6 +127,12 @@
   color: var(--color-action-on-subtle);
   font-size: 13px;
   font-weight: 700;
+  text-decoration: none;
+}
+
+.athlete-topbar-avatar:hover,
+.athlete-topbar-avatar[aria-current] {
+  box-shadow: 0 0 0 2px var(--color-action-primary);
 }
 
 .athlete-topbar-logout {

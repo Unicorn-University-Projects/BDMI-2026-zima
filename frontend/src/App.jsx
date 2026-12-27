@@ -665,7 +665,15 @@ function App() {
           </div>
           <div className="ps-nav-right">
             <button className="ps-bell" aria-label="Oznámení"><Icon name="bell" size={20} /></button>
-            <span className="ps-avatar" title={`${uzivatel?.firstName || ''} ${uzivatel?.surName || ''}`}>{initials}</span>
+            <button
+              type="button"
+              className="ps-avatar"
+              title={`${uzivatel?.firstName || ''} ${uzivatel?.surName || ''}`}
+              aria-label="Můj profil"
+              onClick={() => navigate('/muj-profil')}
+            >
+              {initials}
+            </button>
             <button className="ps-logout" onClick={odhlasit}>Odhlásit se</button>
           </div>
         </header>

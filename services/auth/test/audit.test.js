@@ -41,20 +41,26 @@ const { default: userDao } = await import("../src/dao/user-dao.js");
 const passwordHash = bcrypt.hashSync(PASSWORD, 4);
 let user;
 
+function withNewPassword(hash) {
+  return {
+    ...user,
+    passwordHash: hash,
+    passwordChangedAt: new Date(),
+    passwordResetTokenHash: null,
+    passwordResetExpiresAt: null,
+  };
+}
+
 Object.assign(userDao, {
   create: async (created) => (user = created),
   get: async (id) => (user?.id === id ? user : null),
   getByEmail: async (email) => (user?.email === email ? user : null),
   getByPasswordResetToken: async (tokenHash) => (user?.passwordResetTokenHash === tokenHash ? user : null),
   updateRole: async (id, role) => (user = { ...user, role }),
-  updatePassword: async (id, hash) =>
-    (user = {
-      ...user,
-      passwordHash: hash,
-      passwordChangedAt: new Date(),
-      passwordResetTokenHash: null,
-      passwordResetExpiresAt: null,
-    }),
+  update: async (id, profile) => (user = { ...user, ...profile }),
+  updatePassword: async (id, hash) => (user = withNewPassword(hash)),
+  updatePasswordByResetToken: async (id, tokenHash, hash) =>
+    user.passwordResetTokenHash === tokenHash ? (user = withNewPassword(hash)) : null,
 });
 
 beforeEach(() => {
@@ -132,6 +138,58 @@ test("volba role", async () => {
   assertRecord({ action: "update", userId: USER_ID, changes: { role: { from: null, to: "operator" } } });
 });
 
+test("úprava profilu zapíše jen názvy změněných polí", async () => {
+  const res = await auth.call("/user/update", {
+    method: "PUT",
+    headers: { "X-User-Id": USER_ID },
+    body: { firstName: "Petra", surName: " Nová ", phoneNumber: "+420 777 123 456" },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    [res.body.user.firstName, res.body.user.surName, res.body.user.phoneNumber],
+    ["Petra", "Nová", "+420 777 123 456"],
+  );
+  assertRecord({
+    action: "update",
+    entityId: USER_ID,
+    userId: USER_ID,
+    changes: { changedFields: ["surName", "phoneNumber"] },
+  });
+});
+
+test("úprava profilu bez změny nic nezapíše", async () => {
+  const res = await auth.call("/user/update", {
+    method: "PUT",
+    headers: { "X-User-Id": USER_ID },
+    body: { firstName: "Petra", surName: "Dvořáková" },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(audit.recordList.length, 0);
+});
+
+test("prázdný telefon ho smaže, vynechaný ho nechá", async () => {
+  const update = (body) =>
+    auth.call("/user/update", { method: "PUT", headers: { "X-User-Id": USER_ID }, body });
+  user.phoneNumber = "777123456";
+
+  const kept = await update({ firstName: "Petra", surName: "Dvořáková" });
+  assert.equal(kept.body.user.phoneNumber, "777123456");
+
+  const removed = await update({ firstName: "Petra", surName: "Dvořáková", phoneNumber: " " });
+  assert.equal(removed.body.user.phoneNumber, null);
+});
+
+test("úprava profilu nezmění e-mail, roli ani heslo", async () => {
+  const res = await auth.call("/user/update", {
+    method: "PUT",
+    headers: { "X-User-Id": USER_ID },
+    body: { firstName: "Petra", surName: "Nová", email: "jina@test.cz", role: "operator", passwordHash: "x" },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.warnings[0].params.unsupportedKeyList, ["email", "role", "passwordHash"]);
+  assert.deepEqual([user.email, user.role, user.passwordHash], [EMAIL, "athlete", passwordHash]);
+});
+
 test("změna hesla", async () => {
   const res = await auth.call("/user/setPassword", {
     headers: { "X-User-Id": USER_ID },
@@ -171,7 +229,6 @@ test("odkaz na obnovu hesla lze použít pouze jednou", async () => {
 
 test(
   "souběžná použití odkazu obnoví heslo pouze jednou",
-  { todo: "resetPassword ověřuje token před aktualizací bez atomického nároku na jednorázové použití" },
   async (t) => {
     const token = "d".repeat(64);
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -197,6 +254,9 @@ test(
     ]);
 
     assert.equal(results.filter((result) => result.status === 200).length, 1);
+    const rejected = results.find((result) => result.status !== 200);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.code, "user/resetPassword/invalidResetLink");
     assert.equal(audit.recordList.length, 1);
   },
 );
