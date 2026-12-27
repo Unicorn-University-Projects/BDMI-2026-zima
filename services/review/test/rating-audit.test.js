@@ -74,3 +74,24 @@ test("výpadek auditu hodnocení nezastaví", async () => {
   const res = await review.call("/rating/create", { body: { reservationId: review.addReservation(), stars: 5 } });
   assert.equal(res.status, 201);
 });
+
+test("nedostupný audit nezastaví uložení hodnocení", async (t) => {
+  const unusedServer = http.createServer();
+  await new Promise((resolve) => unusedServer.listen(0, "127.0.0.1", resolve));
+  const unusedPort = unusedServer.address().port;
+  await new Promise((resolve) => unusedServer.close(resolve));
+
+  const previousAuditUrl = process.env.AUDIT_URL;
+  process.env.AUDIT_URL = `http://127.0.0.1:${unusedPort}`;
+  t.mock.method(console, "error", () => {});
+  try {
+    const res = await review.call("/rating/create", {
+      body: { reservationId: review.addReservation(), stars: 5 },
+    });
+
+    assert.equal(res.status, 201);
+    assert.equal(review.memoryStore.state.ratings.size, 1);
+  } finally {
+    process.env.AUDIT_URL = previousAuditUrl;
+  }
+});
