@@ -1,17 +1,19 @@
-import React from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
-import AthleteTopBar from '../../components/athlete/AthleteTopBar';
-import ReservationCreated from '../../components/reservation/ReservationCreated';
-import ReservationSummaryCard from '../../components/reservation/ReservationSummaryCard';
-import ReservationNote from '../../components/reservation/ReservationNote';
-import SlotTakenDialog from '../../components/reservation/SlotTakenDialog';
+import AthleteTopBar from "../../components/athlete/AthleteTopBar";
+import ReservationCreated from "../../components/reservation/ReservationCreated";
+import ReservationSummaryCard from "../../components/reservation/ReservationSummaryCard";
+import ReservationNote from "../../components/reservation/ReservationNote";
+import SlotTakenDialog from "../../components/reservation/SlotTakenDialog";
 
-import CurrentUserProvider from '../../providers/CurrentUserProvider';
-import ReservationProvider, { useReservation } from '../../providers/ReservationProvider';
+import CurrentUserProvider from "../../providers/CurrentUserProvider";
+import ReservationProvider, {
+  useReservation,
+} from "../../providers/ReservationProvider";
 
-import '../../styles/search.css';
-import '../../styles/reservation.css';
+import "../../styles/search.css";
+import "../../styles/reservation.css";
 
 // ==========================================
 // SOUHRN REZERVACE (BUC-02, obrazovky 1.4, 1.4-E a 1.5)
@@ -33,9 +35,24 @@ import '../../styles/reservation.css';
 function ReservationSummaryContent() {
   const navigate = useNavigate();
   const {
-    loading, loadError, blockingMessage, submitError, submitting,
-    confirm, reservation, slotTaken, slotLabel, dismissSlotTaken
+    loading,
+    loadError,
+    blockingMessage,
+    submitError,
+    submitting,
+    confirm,
+    reservation,
+    slotTaken,
+    slotLabel,
+    dismissSlotTaken,
+    date,
+    sportsGround,
   } = useReservation();
+
+  // Po obsazení termínu nabídneme jiný čas na stejném sportovišti.
+  const calendarUrl = sportsGround?.id
+    ? `/sportoviste/${encodeURIComponent(sportsGround.id)}?datum=${encodeURIComponent(date)}`
+    : "/hledat";
 
   // ---------- 1.5 Rezervace vytvořena ----------
 
@@ -63,13 +80,15 @@ function ReservationSummaryContent() {
 
         {!loading && loadError && (
           <p className="reservation-message">
-            <span className="reservation-error" role="alert">{loadError}</span>
+            <span className="reservation-error" role="alert">
+              {loadError}
+            </span>
           </p>
         )}
 
         {!loading && !loadError && (
           <form
-            onSubmit={event => {
+            onSubmit={(event) => {
               event.preventDefault();
               if (!submitting && !blockingMessage) confirm();
             }}
@@ -78,7 +97,11 @@ function ReservationSummaryContent() {
             <ReservationSummaryCard />
             <ReservationNote />
 
-            {error && <p className="reservation-error" role="alert">{error}</p>}
+            {error && (
+              <p className="reservation-error" role="alert">
+                {error}
+              </p>
+            )}
 
             <div className="reservation-submit">
               <button
@@ -86,7 +109,7 @@ function ReservationSummaryContent() {
                 className="ps-btn ps-btn-primary ps-btn-block"
                 disabled={submitting || Boolean(blockingMessage)}
               >
-                {submitting ? 'Vytvářím rezervaci…' : 'Potvrdit rezervaci'}
+                {submitting ? "Vytvářím rezervaci…" : "Potvrdit rezervaci"}
               </button>
             </div>
           </form>
@@ -98,7 +121,7 @@ function ReservationSummaryContent() {
       {slotTaken && (
         <SlotTakenDialog
           slotLabel={slotLabel}
-          onPickAnother={() => navigate('/hledat')}
+          onPickAnother={() => navigate(calendarUrl)}
           onClose={dismissSlotTaken}
         />
       )}
@@ -112,9 +135,9 @@ export default function ReservationSummary() {
   return (
     <CurrentUserProvider>
       <ReservationProvider
-        sportsGroundId={searchParams.get('sportoviste') ?? ''}
-        date={searchParams.get('datum') ?? ''}
-        startTimeList={searchParams.get('cas') ?? ''}
+        sportsGroundId={searchParams.get("sportoviste") ?? ""}
+        date={searchParams.get("datum") ?? ""}
+        startTimeList={searchParams.get("cas") ?? ""}
       >
         <ReservationSummaryContent />
       </ReservationProvider>
