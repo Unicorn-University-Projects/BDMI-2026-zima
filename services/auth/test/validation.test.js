@@ -217,6 +217,31 @@ describe("Obnova hesla", () => {
   });
 });
 
+describe("PUT /user/update", () => {
+  const validDtoIn = { firstName: "Petra", surName: "Dvořáková", phoneNumber: "+420 777 123 456" };
+  const update = (body, headers = userHeader) => auth.call("/user/update", { method: "PUT", headers, body });
+
+  test("bez přihlášení → 401", async () => {
+    assertUnauthenticated(await update(validDtoIn, {}));
+  });
+
+  for (const [name, change, field] of [
+    ["chybí jméno", { firstName: undefined }, "firstName"],
+    ["jméno jen z mezer", { firstName: "   " }, "firstName"],
+    ["příjmení delší než 100 znaků", { surName: "a".repeat(101) }, "surName"],
+    ["telefon s písmeny", { phoneNumber: "zavolejte mi" }, "phoneNumber"],
+    ["telefon s méně než 9 číslicemi", { phoneNumber: "777 123 45" }, "phoneNumber"],
+    ["telefon delší než 21 znaků", { phoneNumber: "+420 777 123 456 789 000" }, "phoneNumber"],
+    ["telefon jako číslo", { phoneNumber: 777123456 }, "phoneNumber"],
+  ]) {
+    test(`${name} → 400 s názvem pole`, async () => {
+      const res = await update({ ...validDtoIn, ...change });
+      assertInvalidDtoIn(res, "update");
+      assert.deepEqual(res.body.params.invalidFields, [field]);
+    });
+  }
+});
+
 describe("POST /user/signInWithProvider", () => {
   const validDtoIn = {
     provider: "google",

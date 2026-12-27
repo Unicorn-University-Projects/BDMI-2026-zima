@@ -10,3 +10,11 @@ export async function getMe() {
   const data = await apiFetch('/auth/user/getMe');
   return data.user ?? data;
 }
+
+export async function updateMe({ firstName, surName, phoneNumber }) {
+  const data = await apiFetch('/auth/user/update', {
+    method: 'PUT',
+    body: JSON.stringify({ firstName, surName, phoneNumber })
+  });
+  return data.user;
+}

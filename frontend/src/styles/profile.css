@@ -1,0 +1,12 @@
+.profile-content {
+  padding-top: var(--spacing-40);
+}
+
+.profile-account {
+  margin: 0;
+}
+
+.profile-account dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -15,7 +15,7 @@ import { useCurrentUser } from '../../providers/CurrentUserProvider';
 //
 // Odhlášení patří do lišty, ne jen na úvodní obrazovku: lištu mají
 // všechny obrazovky sportovce, takže se odhlásí odkudkoli. Značka
-// s iniciálami zůstává jen popiskem, akce je na tlačítku.
+// s iniciálami vede na profil.
 
 export default function AthleteTopBar({ active = 'hledat' }) {
   const { initials, fullName } = useCurrentUser();
@@ -61,9 +61,15 @@ export default function AthleteTopBar({ active = 'hledat' }) {
           <Icon name="bell" size={20} />
         </button>
 
-        <span className="athlete-topbar-avatar" title={fullName}>
+        <Link
+          to="/muj-profil"
+          className="athlete-topbar-avatar"
+          title={fullName}
+          aria-label="Můj profil"
+          aria-current={active === 'profil' ? 'page' : undefined}
+        >
           {initials}
-        </span>
+        </Link>
 
         <button
           type="button"

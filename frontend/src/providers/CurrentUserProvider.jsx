@@ -12,7 +12,7 @@ import { apiFetch } from '../calls/api';
 const CurrentUserContext = createContext(null);
 
 export function useCurrentUser() {
-  return useContext(CurrentUserContext) ?? { user: null, initials: '', fullName: '' };
+  return useContext(CurrentUserContext) ?? { user: null, setUser: () => {}, initials: '', fullName: '' };
 }
 
 export default function CurrentUserProvider({ children }) {
@@ -38,6 +38,7 @@ export default function CurrentUserProvider({ children }) {
 
   const value = {
     user,
+    setUser,
     initials: user
       ? `${user.firstName?.[0] || ''}${user.surName?.[0] || ''}`.toUpperCase()
       : '',

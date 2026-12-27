@@ -18,6 +18,14 @@ const schema = {
 
 const validate = ajv.compile(schema);
 
+function invalidResetLink(res) {
+  return res.status(400).json({
+    code: "user/resetPassword/invalidResetLink",
+    message: "Odkaz pro obnovu hesla už neplatí.",
+    params: {},
+  });
+}
+
 async function resetPasswordAbl(req, res) {
   try {
     const dtoIn = req.body ?? {};
@@ -28,16 +36,11 @@ async function resetPasswordAbl(req, res) {
 
     const tokenHash = crypto.createHash("sha256").update(dtoIn.token).digest("hex");
     const user = await userDao.getByPasswordResetToken(tokenHash);
-    if (!user || user.passwordResetExpiresAt < new Date()) {
-      return res.status(400).json({
-        code: "user/resetPassword/invalidResetLink",
-        message: "Odkaz pro obnovu hesla už neplatí.",
-        params: {},
-      });
-    }
+    if (!user || user.passwordResetExpiresAt < new Date()) return invalidResetLink(res);
 
     const passwordHash = await bcrypt.hash(dtoIn.newPassword, 10);
-    const updatedUser = await userDao.updatePassword(user.id, passwordHash);
+    const updatedUser = await userDao.updatePasswordByResetToken(user.id, tokenHash, passwordHash);
+    if (!updatedUser) return invalidResetLink(res);
 
     await audit.record({
       entityType: "user",

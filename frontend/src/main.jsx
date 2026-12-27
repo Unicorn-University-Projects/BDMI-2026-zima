@@ -35,6 +35,8 @@ import AthleteSportsGroundDetail from "./screens/athlete/AthleteSportsGroundDeta
 import MyReservations from "./screens/athlete/MyReservations";
 import RateReservation from "./screens/athlete/RateReservation";
 import SportsGroundRatings from "./screens/athlete/SportsGroundRatings";
+import AthleteProfile from "./screens/athlete/AthleteProfile";
+import ProfileForm from "./components/profile/ProfileForm";
 
 // Pomocné funkce
 import { pragueToday } from "./utils/slotDates";
@@ -209,13 +211,15 @@ function Layout() {
 
             {/* PROFIL */}
 
-            <span
-              className="nav-link disabled"
-              title="Profil bude dostupný později"
+            <NavLink
+              to="/profil"
+              className={({ isActive }) =>
+                "nav-link " + (isActive ? "active" : "")
+              }
             >
               <Icon name="user" size={21} />
               Profil
-            </span>
+            </NavLink>
           </nav>
 
           {/* ==================================
@@ -299,6 +303,8 @@ function Layout() {
 
             {/* Detail konkrétního areálu */}
             <Route path="/arealy/:id" element={<VenueDetail />} />
+
+            <Route path="/profil" element={<ProfileForm onSaved={setMe} />} />
 
             {/* Neznámá URL */}
             <Route path="*" element={<Navigate to="/arealy" replace />} />
@@ -394,6 +400,15 @@ function Root() {
         element={
           <RequireAuth>
             <RateReservation />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/muj-profil"
+        element={
+          <RequireAuth>
+            <AthleteProfile />
           </RequireAuth>
         }
       />

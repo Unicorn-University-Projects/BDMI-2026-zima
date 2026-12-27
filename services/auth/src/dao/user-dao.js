@@ -38,6 +38,16 @@ async function updateRole(id, role, termsAcceptedAt) {
   return get(id);
 }
 
+async function update(id, { firstName, surName, phoneNumber }) {
+  await pool.execute("UPDATE users SET firstName = ?, surName = ?, phoneNumber = ? WHERE id = ?", [
+    firstName,
+    surName,
+    phoneNumber,
+    id,
+  ]);
+  return get(id);
+}
+
 async function updatePassword(id, passwordHash) {
   await pool.execute(
     `UPDATE users
@@ -45,6 +55,18 @@ async function updatePassword(id, passwordHash) {
      WHERE id = ?`,
     [passwordHash, new Date(), id],
   );
+  return get(id);
+}
+
+async function updatePasswordByResetToken(id, tokenHash, passwordHash) {
+  const now = new Date();
+  const [result] = await pool.execute(
+    `UPDATE users
+     SET passwordHash = ?, passwordChangedAt = ?, passwordResetTokenHash = NULL, passwordResetExpiresAt = NULL
+     WHERE id = ? AND passwordResetTokenHash = ? AND passwordResetExpiresAt >= ?`,
+    [passwordHash, now, id, tokenHash, now],
+  );
+  if (result.affectedRows === 0) return null;
   return get(id);
 }
 
@@ -111,8 +133,10 @@ export default {
   getByEmail,
   getByAuthProvider,
   getByPasswordResetToken,
+  update,
   updateRole,
   updatePassword,
+  updatePasswordByResetToken,
   updatePasswordReset,
   listAuthProviders,
 };
