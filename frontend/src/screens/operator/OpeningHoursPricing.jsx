@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import BackLink from '../../components/common/BackLink';
 import { getSportsGround, getVenue, setOpeningHoursAndPriceList } from '../../calls/venues';
+import { isValidPrice, PRICE_ERROR } from '../../utils/price';
 import '../../styles/opening-hours-pricing.css';
 
 const DAY_NAMES = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
@@ -38,6 +39,8 @@ function serverFieldErrors(err) {
   if (err.code === 'sportsGround/peakOutsideOpeningHours') return { peakTime: err.message };
   if (err.code === 'sportsGround/invalidDtoIn') {
     if (invalidFields.includes('openingHours')) return { days: 'Zadej celé hodiny, např. 08:00.' };
+    if (invalidFields.includes('basePrice') || invalidFields.includes('regularPrice')) return { regularPrice: PRICE_ERROR };
+    if (invalidFields.includes('peakPrice')) return { peakPrice: PRICE_ERROR };
     if (invalidFields.includes('peakFrom') || invalidFields.includes('peakTo')) return { peakTime: 'Zadej celé hodiny, např. 17:00.' };
   }
   return null;
@@ -59,6 +62,7 @@ export default function OpeningHoursPricing() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState('');
+  const pageRef = useRef(null);
   const detailUrl = `/arealy/${id}/sportoviste/${sportsGroundId}`;
 
   useEffect(() => {
@@ -85,6 +89,13 @@ export default function OpeningHoursPricing() {
     return () => { alive = false; };
   }, [id, sportsGroundId]);
 
+  useEffect(() => {
+    const target = pageRef.current?.querySelector(serverError ? '.ohp-alert' : '.ohp-invalid, .ohp-field-error');
+    if (!target) return;
+    target.scrollIntoView({ block: 'center' });
+    target.focus({ preventScroll: true });
+  }, [errors, serverError]);
+
   const changeDay = (index, change) => setDays(old => old.map((d, i) => i === index ? { ...d, ...change } : d));
   const applyMonday = () => setDays(old => old.map(d => ({ ...d, enabled: old[0].enabled, from: old[0].from, to: old[0].to })));
   const togglePeakDay = day => setPeakDays(old => old.includes(day) ? old.filter(x => x !== day) : [...old, day].sort());
@@ -98,9 +109,9 @@ export default function OpeningHoursPricing() {
       if (!validHours(d.from, d.to)) next[`day${i}`] = 'Zadej celou hodinu, např. 08:00.';
       else if (!(minutes(d.from) < minutes(d.to))) next[`day${i}`] = 'Konec musí být později než začátek.';
     });
-    if (!Number.isFinite(Number(regularPrice)) || Number(regularPrice) <= 0 || regularPrice.trim() === '') next.regularPrice = 'Zadej cenu větší než 0 Kč.';
+    if (!isValidPrice(regularPrice)) next.regularPrice = PRICE_ERROR;
     if (hasPeak) {
-      if (!Number.isFinite(Number(peakPrice)) || Number(peakPrice) <= 0 || peakPrice.trim() === '') next.peakPrice = 'Zadej cenu větší než 0 Kč.';
+      if (!isValidPrice(peakPrice)) next.peakPrice = PRICE_ERROR;
       if (!peakDays.length) next.peakDays = 'Vyber alespoň jeden den špičky.';
       if (!validHours(peakFrom, peakTo)) next.peakTime = 'Zadej celou hodinu, např. 17:00.';
       else if (!(minutes(peakFrom) < minutes(peakTo))) next.peakTime = 'Konec špičky musí být později než začátek.';
@@ -136,7 +147,7 @@ export default function OpeningHoursPricing() {
   }
 
   if (loading) return <div className="ohp-page">Načítám nastavení…</div>;
-  return <div className="ohp-page">
+  return <div className="ohp-page" ref={pageRef}>
     <BackLink className="ohp-back" to={`/arealy/${id}`}>← &nbsp;Zpět</BackLink>
     <h1>Otevírací doba a ceník</h1>
     <p className="ohp-subtitle">{ground?.name || 'Sportoviště'} · {venue?.name || 'Areál'}</p>
@@ -157,7 +168,7 @@ export default function OpeningHoursPricing() {
           <h2>Ceník (za 1 hodinu)</h2>
           <label className="ohp-field-label" htmlFor="ohp-regular">Běžná cena (Kč) *</label>
           <input id="ohp-regular" className={`ohp-full-input ${errors.regularPrice ? 'ohp-invalid' : ''}`} type="number" min="0" step="any" value={regularPrice} onChange={e => setRegularPrice(e.target.value)}/>
-          {errors.regularPrice ? <small className="ohp-field-error">{errors.regularPrice}</small> : <p className="ohp-hint">Kladné číslo, cena za 1 hodinu.</p>}
+          {errors.regularPrice ? <small className="ohp-field-error">{errors.regularPrice}</small> : <p className="ohp-hint">Od 1 do 99 999 Kč za hodinu.</p>}
           <div className="ohp-separator"/>
           <label className="ohp-peak-toggle"><span><strong>Cena ve špičce</strong><small>Jiná cena v nejžádanějších časech.</small></span><span className="ohp-day-label"><input type="checkbox" checked={hasPeak} onChange={e => setHasPeak(e.target.checked)}/><span className="ohp-switch"/></span></label>
           {hasPeak && <div className="ohp-peak-panel">

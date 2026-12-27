@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { getToken, setToken as ulozitToken, clearToken } from './calls/api';
 import SearchCard from './components/search/SearchCard';
+import { accountFieldErrors } from './utils/account';
 import { SPORT_OPTIONS } from './utils/sportOptions';
 import { buildSearchUrl, toIsoDate, today } from './utils/searchParams';
 import './App.css';
@@ -55,6 +56,7 @@ const ICONS = {
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5h.01" /></>,
   checkBox: <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="m8 12 3 3 5-6" /></>,
   check: <path d="m5 12 5 5 9-10" />,
+  logout: <><path d="M10 3H7a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h3a3 3 0 0 0 3-3v-3M13 9V6a3 3 0 0 0-3-3" /><path d="M10 12h11M17 8l4 4-4 4" /></>,
   bell: <><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7Z" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
   grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>,
   ticket: <><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4Z" /><path d="M14 6v12" strokeDasharray="2 2" /></>,
@@ -174,22 +176,27 @@ function PromoPanel() {
 // OPAKOVANĚ POUŽITÉ KOMPONENTY FORMULÁŘE
 // (musí být mimo App, jinak by se input při každém psaní znovu vytvořil a ztratil fokus)
 // ==================================================
-function Field({ label, icon, type = 'text', value, onChange, placeholder, error, hint, autoComplete, required = true }) {
+function Field({ label, name, icon, type = 'text', value, onChange, placeholder, error, hint, autoComplete, maxLength, required = true }) {
   const [show, setShow] = useState(false);
   const isPassword = type === 'password';
+  const errorText = typeof error === 'string' ? error : '';
+  const errorId = errorText ? `ps-${name}-error` : undefined;
   return (
     <div className="ps-field">
       <label className="ps-label">{label}</label>
       <div className={`ps-input-wrap${error ? ' err' : ''}`}>
         <Icon name={icon} size={16} />
         <input
+          name={name}
           type={isPassword && show ? 'text' : type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           autoComplete={autoComplete}
           required={required}
-          maxLength={isPassword ? 72 : undefined}
+          maxLength={isPassword ? 72 : maxLength}
+          aria-invalid={Boolean(error)}
+          aria-describedby={errorId}
         />
         {isPassword && (
           <button type="button" className="ps-eye" onClick={() => setShow(!show)} aria-label={show ? 'Skrýt heslo' : 'Zobrazit heslo'}>
@@ -197,7 +204,9 @@ function Field({ label, icon, type = 'text', value, onChange, placeholder, error
           </button>
         )}
       </div>
-      {hint && <span className="ps-hint">{hint}</span>}
+      {errorText
+        ? <span id={errorId} className="ps-field-error">{errorText}</span>
+        : hint && <span className="ps-hint">{hint}</span>}
     </div>
   );
 }
@@ -333,6 +342,7 @@ function App() {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [passwordError, setPasswordError] = useState(false); // červené ohraničení pole hesla
+  const [fieldErrors, setFieldErrors] = useState({});
   const [odesilam, setOdesilam] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -363,6 +373,20 @@ function App() {
     setErrorMsg('');
     setSuccessMsg('');
     setPasswordError(false);
+    setFieldErrors({});
+  };
+
+  const zmenitPole = (field, setter) => (value) => {
+    setter(value);
+    setFieldErrors((previous) => ({ ...previous, [field]: '' }));
+  };
+
+  const ukazatChybuFormulare = (form, invalidFields, vychoziHlaska) => {
+    const errors = accountFieldErrors(invalidFields);
+    const [firstField] = Object.keys(errors);
+    setFieldErrors(errors);
+    setErrorMsg(firstField ? '' : vychoziHlaska);
+    if (firstField) form.elements[firstField]?.focus();
   };
 
   const prejit = (novaObrazovka) => {
@@ -444,6 +468,7 @@ function App() {
   // --- REGISTRACE: POST /user/register ---
   const handleRegister = async (e) => {
     e.preventDefault();
+    const form = e.currentTarget;
     vycistitZpravy();
 
     if (password.length < 8) {
@@ -480,7 +505,7 @@ function App() {
         setErrorMsg(`E-mail ${email} už je registrovaný. Přihlas se původním způsobem.`);
         setScreen('login');
       } else {
-        setErrorMsg(data.message || 'Registrace se nezdařila. Zkus to prosím znovu.');
+        ukazatChybuFormulare(form, data.params?.invalidFields, data.message || 'Registrace se nezdařila. Zkus to prosím znovu.');
       }
     } catch (err) {
       setErrorMsg('Nelze se spojit se serverem. Běží backend na portu 4000?');
@@ -498,9 +523,10 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
       });
-      return res.ok;
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, invalidFields: data.params?.invalidFields };
     } catch (err) {
-      return false;
+      return { ok: false };
     } finally {
       setOdesilam(false);
     }
@@ -508,15 +534,16 @@ function App() {
 
   const handleForgotPassword = async (e) => {
     e.preventDefault();
+    const form = e.currentTarget;
     vycistitZpravy();
-    const ok = await poslatOdkaz();
+    const { ok, invalidFields } = await poslatOdkaz();
     if (ok) setScreen('checkEmail');
-    else setErrorMsg('Došlo k chybě při zpracování požadavku. Zkus to prosím znovu.');
+    else ukazatChybuFormulare(form, invalidFields, 'Došlo k chybě při zpracování požadavku. Zkus to prosím znovu.');
   };
 
   const poslatZnovu = async () => {
     vycistitZpravy();
-    const ok = await poslatOdkaz();
+    const { ok } = await poslatOdkaz();
     if (ok) setSuccessMsg('Odkaz jsme poslali znovu.');
     else setErrorMsg('Odkaz se nepodařilo odeslat. Zkus to prosím znovu.');
   };
@@ -674,7 +701,10 @@ function App() {
             >
               {initials}
             </button>
-            <button className="ps-logout" onClick={odhlasit}>Odhlásit se</button>
+            <button type="button" className="ps-logout" onClick={odhlasit} title="Odhlásit se">
+              <Icon name="logout" size={18} />
+              <span>Odhlásit se</span>
+            </button>
           </div>
         </header>
 
@@ -783,13 +813,15 @@ function App() {
                 <Alert type="error">{errorMsg}</Alert>
 
                 <div className="ps-row">
-                  <Field label="Jméno" icon="user" value={firstName} onChange={setFirstName} placeholder="např. Petra" autoComplete="given-name" />
-                  <Field label="Příjmení" icon="user" value={surName} onChange={setSurName} placeholder="např. Dvořáková" autoComplete="family-name" />
+                  <Field label="Jméno" name="firstName" icon="user" value={firstName} onChange={zmenitPole('firstName', setFirstName)}
+                    placeholder="např. Petra" autoComplete="given-name" maxLength={100} error={fieldErrors.firstName} />
+                  <Field label="Příjmení" name="surName" icon="user" value={surName} onChange={zmenitPole('surName', setSurName)}
+                    placeholder="např. Dvořáková" autoComplete="family-name" maxLength={100} error={fieldErrors.surName} />
                 </div>
-                <Field label="E-mail" icon="mail" type="email" value={email} onChange={setEmail}
-                  placeholder="např. petra@email.cz" autoComplete="email" />
-                <Field label="Heslo" icon="lock" type="password" value={password} onChange={setPassword}
-                  placeholder="Zadej heslo" autoComplete="new-password" hint="Aspoň 8 znaků" error={passwordError} />
+                <Field label="E-mail" name="email" icon="mail" type="email" value={email} onChange={zmenitPole('email', setEmail)}
+                  placeholder="např. petra@email.cz" autoComplete="email" maxLength={255} error={fieldErrors.email} />
+                <Field label="Heslo" name="password" icon="lock" type="password" value={password} onChange={zmenitPole('password', setPassword)}
+                  placeholder="Zadej heslo" autoComplete="new-password" hint="Aspoň 8 znaků" error={fieldErrors.password || passwordError} />
 
                 <span className="ps-roles-title">Jak budeš aplikaci používat?</span>
                 <RoleCard active={role === 'athlete'} icon="search" title="Chci sportovat"
@@ -811,8 +843,8 @@ function App() {
 
                 <Alert type="error">{errorMsg}</Alert>
 
-                <Field label="E-mail" icon="mail" type="email" value={email} onChange={setEmail}
-                  placeholder="např. petra@email.cz" autoComplete="email" />
+                <Field label="E-mail" name="email" icon="mail" type="email" value={email} onChange={zmenitPole('email', setEmail)}
+                  placeholder="např. petra@email.cz" autoComplete="email" maxLength={255} error={fieldErrors.email} />
                 <button type="submit" className="ps-btn" disabled={odesilam}>Poslat odkaz</button>
 
                 <p className="ps-center">Víš heslo? <button type="button" className="ps-link" onClick={() => prejit('login')}>Přihlas se</button></p>

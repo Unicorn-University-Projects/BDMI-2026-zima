@@ -63,6 +63,7 @@
 .ps-input-wrap input::placeholder { color: #8b87a3; }
 .ps-eye { background: none; border: 0; padding: 4px; margin-right: -4px; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
 .ps-hint { font-size: 11px; color: var(--muted); margin-top: 4px; display: block; }
+.ps-field-error { font-size: 12px; color: var(--danger); margin-top: 4px; display: block; }
 .ps-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); column-gap: 12px; }
 .ps-forgot { display: block; width: 100%; text-align: right; font-size: 12px; font-weight: 600; margin: -6px 0 16px; }
 
@@ -150,9 +151,10 @@
 .ps-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--primary); }
 .ps-nav-right { display: flex; align-items: center; gap: 16px; }
 .ps-bell { background: none; border: 0; cursor: pointer; color: var(--ink); display: grid; place-items: center; }
-.ps-avatar { background: none; border: 0; font-size: 13px; font-weight: 700; color: var(--primary); cursor: pointer; letter-spacing: .5px; }
+.ps-avatar { background: none; border: 0; padding: 0; font-size: 13px; font-weight: 700; color: var(--primary); cursor: pointer; letter-spacing: .5px; }
 .ps-logout { background: none; border: 0; font-size: 15px; color: var(--muted); cursor: pointer; }
 .ps-logout:hover { color: var(--ink); }
+.ps-logout svg { display: none; }
 
 .ps-hero { text-align: center; padding: 96px 24px 0; }
 .ps-hero small { display: block; font-size: 15px; line-height: 22px; color: var(--muted); margin-bottom: 8px; }
@@ -181,6 +183,24 @@
   /* Zalomení karty hledání řeší styles/search.css */
   .ps-steps { grid-template-columns: 1fr; }
   .ps-nav { padding: 0 16px; }
+}
+
+@media (max-width: 480px) {
+  .ps-nav { gap: 10px; padding: 0 8px 0 16px; }
+  .ps-nav-left, .ps-tabs { gap: 10px; }
+  .ps-nav .ps-logo { gap: 5px; }
+  .ps-nav .ps-logo-mark { width: 22px; height: 22px; }
+  .ps-nav .ps-logo-text { font-size: 13px; white-space: nowrap; }
+  .ps-tab { font-size: 14px; white-space: nowrap; }
+  .ps-nav-right { gap: 0; }
+  .ps-bell, .ps-avatar, .ps-logout { width: 32px; height: 36px; padding: 0; }
+  .ps-logout { display: grid; place-items: center; }
+  .ps-logout svg { display: block; }
+  .ps-logout span { display: none; }
+}
+
+@media (max-width: 380px) {
+  .ps-nav .ps-logo-text { display: none; }
 }
 
 /* ---------- Pomůcka pro vývoj: přepínač obrazovek (jen při npm run dev) ---------- */
