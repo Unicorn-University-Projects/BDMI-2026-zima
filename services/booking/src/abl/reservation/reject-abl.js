@@ -1,7 +1,10 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
+import audit from "../../utils/audit-client.js";
+import clock from "../../utils/clock.js";
 import { getOwnedSportsGround } from "../../utils/ownership.js";
+import { isSlotInPast } from "../../utils/slot.js";
 import { forbidden, invalidDtoIn, normalizeText, trimDtoIn, unauthenticated } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -69,6 +72,15 @@ async function rejectAbl(req, res) {
       });
     }
 
+    // Zamítnout jde jen rezervaci s budoucím termínem; po začátku ji dořeší automatický přechod.
+    if (isSlotInPast(reservation.date, reservation.startTime, clock.now())) {
+      return res.status(409).json({
+        code: "reservation/reject/slotInPast",
+        message: "Termín už proběhl, rezervaci nelze zamítnout.",
+        params: { id: reservation.id, date: reservation.date, startTime: reservation.startTime },
+      });
+    }
+
     const updated = await reservationDao.updateState(
       reservation.id,
       "created",
@@ -83,6 +95,18 @@ async function rejectAbl(req, res) {
         params: { id: reservation.id, state: reservation.state },
       });
     }
+
+    await audit.record({
+      entityType: "reservation",
+      entityId: reservation.id,
+      action: "status_change",
+      userId,
+      changes: {
+        status: { from: reservation.state, to: updated.state },
+        cancelledBy: "operator_reject",
+        rejectionReason,
+      },
+    });
 
     const dtoOut = { reservation: updated };
     if (unsupportedKeyList.length > 0) {

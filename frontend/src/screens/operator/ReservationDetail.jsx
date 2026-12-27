@@ -18,7 +18,7 @@ import {
 import { getSportsGround } from '../../calls/venues';
 
 import { formatTimeRanges } from '../../utils/reservation';
-import { formatPrice, longDateLabel } from '../../utils/slotDates';
+import { formatPrice, isSlotInPast, longDateLabel } from '../../utils/slotDates';
 import { athleteName, createdLabel, isFeminine } from '../../utils/reservationManagement';
 
 import '../../styles/reservation-management.css';
@@ -202,9 +202,11 @@ export default function ReservationDetail() {
     } catch (e) {
       if (handleAuthError(e)) return;
       setActionError(
-        e.status === 409
-          ? 'Stav rezervace se mezitím změnil, údaje jsme obnovili.'
-          : e.message || 'Rezervaci se nepodařilo potvrdit.'
+        e.code === 'reservation/confirm/slotInPast'
+          ? e.message
+          : e.status === 409
+            ? 'Stav rezervace se mezitím změnil, údaje jsme obnovili.'
+            : e.message || 'Rezervaci se nepodařilo potvrdit.'
       );
       setConfirming(false);
       if (e.status === 409) await refresh();
@@ -274,7 +276,17 @@ export default function ReservationDetail() {
 
         <div className="rm-detail-right">
           <section className="rm-card rm-decision" aria-label="Rozhodnutí">
-            {reservation.state === 'created' && (
+            {reservation.state === 'created' && isSlotInPast(reservation.date, reservation.startTime) && (
+              <>
+                <h2>Termín už proběhl</h2>
+                <p>
+                  Termín už proběhl, rezervaci nelze potvrdit ani zamítnout. Nepotvrzená rezervace
+                  se po skončení termínu zruší sama.
+                </p>
+              </>
+            )}
+
+            {reservation.state === 'created' && !isSlotInPast(reservation.date, reservation.startTime) && (
               <>
                 <h2>Čeká na tvoje rozhodnutí</h2>
                 <p>{firstName} uvidí výsledek hned v Moje rezervace.</p>

@@ -7,10 +7,9 @@
 
 .search-page {
   min-height: 100vh;
-  font-family: 'Outfit', Inter, Arial, sans-serif;
+  font-family: "Outfit", Inter, Arial, sans-serif;
   color: var(--color-text-primary);
-  background:
-    linear-gradient(
+  background: linear-gradient(
       to bottom,
       var(--color-gradient-hero-start) 0,
       var(--color-gradient-hero-accent) 360px,
@@ -81,7 +80,7 @@
 }
 
 .athlete-topbar-tab.active::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 0;
   right: 0;
@@ -128,6 +127,25 @@
   color: var(--color-action-on-subtle);
   font-size: 13px;
   font-weight: 700;
+}
+
+.athlete-topbar-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-8);
+  height: 36px;
+  padding: 0 var(--spacing-12);
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  font-size: 15px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.athlete-topbar-logout:hover {
+  background: var(--color-action-subtle);
+  color: var(--color-text-primary);
 }
 
 /* ---------- Karta vyhledávání ---------- */
@@ -209,6 +227,19 @@
   line-height: 20px;
   color: var(--color-text-primary);
   appearance: none;
+}
+
+/* Šipka vedle selectu vypadá jako jeho součást, ale je to jen sousední
+   ikona – klik na ni nabídku neotevřel a select působil, že nereaguje.
+   Select se proto roztáhne i pod šipku (odsazení textu drží padding)
+   a ikony kliknutí propustí na něj. */
+.search-input select {
+  margin-right: -26px;
+  padding-right: 26px;
+}
+
+.search-input svg {
+  pointer-events: none;
 }
 
 .search-submit {
@@ -371,7 +402,6 @@
 /* ---------- Responzivní zobrazení ---------- */
 
 @media (max-width: 1024px) {
-
   .search-results {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -383,11 +413,9 @@
   .search-card .search-submit {
     grid-column: 1 / -1;
   }
-
 }
 
 @media (max-width: 650px) {
-
   .search-results {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -408,14 +436,12 @@
   .athlete-topbar-logo img {
     width: 110px;
   }
-
 }
 
 /* Na telefonu se logo, obě záložky, zvonek i avatar na jeden řádek
    nevejdou – „Moje rezervace“ se lámalo na dva řádky a naráželo do
    zvonku. Lišta se proto zmenší a názvy záložek se nelámou. */
 @media (max-width: 480px) {
-
   .athlete-topbar {
     gap: var(--spacing-12);
     padding: 0 var(--spacing-16);
@@ -452,6 +478,13 @@
     height: 32px;
   }
 
+  .athlete-topbar-logout {
+    padding: 0 var(--spacing-8);
+  }
+
+  .athlete-topbar-logout-text {
+    display: none;
+  }
 }
 
 /* ---------- Prázdný stav (1.2-A1) ---------- */

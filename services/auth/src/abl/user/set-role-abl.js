@@ -1,5 +1,6 @@
 import Ajv from "ajv";
 import userDao from "../../dao/user-dao.js";
+import audit from "../../utils/audit-client.js";
 import token from "../../token.js";
 import { invalidDtoIn } from "../../utils/validation.js";
 
@@ -49,6 +50,14 @@ async function setRoleAbl(req, res) {
         params: { role: user.role },
       });
     }
+
+    await audit.record({
+      entityType: "user",
+      entityId: userId,
+      action: "update",
+      userId,
+      changes: { role: { from: user.role, to: updatedUser.role } },
+    });
 
     const dtoOut = {
       token: token.createToken(updatedUser),

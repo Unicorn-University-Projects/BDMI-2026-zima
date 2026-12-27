@@ -38,7 +38,17 @@ function reservationPlace({ venue, venueName, venueAddress }) {
     .filter(Boolean).join(' · ');
 }
 
-function reservationLabel({ state, cancelledBy, rejectionReason }) {
+function hasEnded({ date, startTime, startTimeList }, now) {
+  const last = startTimeList?.at(-1) ?? startTime;
+  return timestamp(date, addOneHour(last)) <= now;
+}
+
+function reservationLabel(reservation, now) {
+  const { state, cancelledBy, rejectionReason } = reservation;
+  if ((state === 'created' && hasEnded(reservation, now)) ||
+      (state === 'cancelled' && cancelledBy === 'system_unconfirmed')) {
+    return 'Nepotvrzená po termínu';
+  }
   if (state === 'cancelled') {
     if (cancelledBy === 'operator_reject') return 'Zamítnutá';
     if (cancelledBy == null && rejectionReason) return 'Zamítnutá';
@@ -76,7 +86,7 @@ function OwnRating({ rating }) {
   );
 }
 
-function ReservationCard({ reservation, onShow, rating }) {
+function ReservationCard({ now, reservation, onShow, rating, ratingsKnown }) {
   const { sportsGroundName, state } = reservation;
   const place = reservationPlace(reservation);
 
@@ -85,18 +95,20 @@ function ReservationCard({ reservation, onShow, rating }) {
       <div className="my-reservations-card-header">
         <h2>{sportsGroundName ?? 'Sportoviště'}</h2>
         <span className={`my-reservations-badge my-reservations-badge--${state}`}>
-          {reservationLabel(reservation)}
+          {reservationLabel(reservation, now)}
         </span>
       </div>
       {place && <p>{place}</p>}
       <ReservationFacts reservation={reservation} />
       {/* Hodnotit jde jen proběhlá rezervace, a každá nejvýš jednou.
-          Jakmile hodnocení existuje, karta ho ukáže místo tlačítka. */}
+          Jakmile hodnocení existuje, karta ho ukáže místo tlačítka.
+          Dokud se hodnocení nenačtou, tlačítko se nenabízí – nevíme, jestli
+          rezervace ohodnocená není. */}
       {rating && <OwnRating rating={rating} />}
 
       <div className="my-reservations-actions">
         <button type="button" className="ps-btn ps-btn-outline" onClick={onShow}>Zobrazit</button>
-        {state === 'completed' && !rating && (
+        {state === 'completed' && ratingsKnown && !rating && (
           <Link className="ps-btn ps-btn-primary" to={`/moje-rezervace/${reservation.id}/hodnoceni`}>
             Ohodnotit
           </Link>
@@ -288,7 +300,7 @@ function ReservationDialog({ reservation, now, onCancelled, onClose }) {
       <p><strong>{reservation.sportsGroundName ?? 'Sportoviště'}</strong></p>
       {place && <p>{place}</p>}
       <ReservationFacts reservation={reservation} fullDate />
-      <p>Stav: {reservationLabel(reservation)}</p>
+      <p>Stav: {reservationLabel(reservation, now)}</p>
       {reservation.note && <p>Poznámka: {reservation.note}</p>}
       {reservation.rejectionReason && <p>Důvod: {reservation.rejectionReason}</p>}
       <div className="my-reservations-actions">
@@ -311,10 +323,12 @@ export default function MyReservations() {
   const [reservations, setReservations] = useState(null);
   const [error, setError] = useState('');
   const [selection, setSelection] = useState(null);
-  // reservationId → hodnocení. Prázdná mapa znamená „zatím nevíme“
-  // i „nic ohodnoceného“ – karta v obou případech nabídne hodnocení
-  // a případné druhé odeslání odmítne backend.
-  const [ratings, setRatings] = useState(new Map());
+  // reservationId → hodnocení, dokud se nenačtou, je tu null. Prázdná
+  // mapa znamená „nic ohodnoceného“, null „zatím nevíme“ – hodnotit se
+  // nabízí jen ve druhém případě, jinak by se nabídlo i u rezervace,
+  // která hodnocení má.
+  const [ratings, setRatings] = useState(null);
+  const [ratingsFailed, setRatingsFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -325,9 +339,16 @@ export default function MyReservations() {
 
         // Hodnocení dává smysl hledat jen u proběhlých rezervací.
         const done = items.filter(item => item.state === 'completed').map(item => item.id);
-        return mapRatingsByReservation(done, controller.signal).then(found => {
-          if (!controller.signal.aborted) setRatings(found);
-        });
+        return mapRatingsByReservation(done, controller.signal)
+          .then(found => {
+            if (!controller.signal.aborted) setRatings(found);
+          })
+          // Nedostupná review služba nemá shodit celý přehled rezervací,
+          // jen se u proběhlých nenabídne hodnocení.
+          .catch(e => {
+            if (controller.signal.aborted || e.name === 'AbortError') return;
+            setRatingsFailed(true);
+          });
       })
       .catch(error => {
         if (controller.signal.aborted) return;
@@ -347,14 +368,19 @@ export default function MyReservations() {
     return () => controller.abort();
   }, [attempt, navigate]);
 
+  const [, refreshClock] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => refreshClock(value => value + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const { year, month, day, hour, minute } = Object.fromEntries(
     pragueDateTime.formatToParts(new Date()).map(({ type, value }) => [type, value])
   );
   const now = timestamp(`${year}-${month}-${day}`, `${hour}:${minute}`);
-  const visible = reservations?.filter(({ state, date, startTime, startTimeList }) => {
-    const last = startTimeList?.length ? startTimeList[startTimeList.length - 1] : startTime;
-    const isHistory = state === 'cancelled' || state === 'completed' ||
-      timestamp(date, addOneHour(last)) <= now;
+  const visible = reservations?.filter(reservation => {
+    const { state } = reservation;
+    const isHistory = state === 'cancelled' || state === 'completed' || hasEnded(reservation, now);
     return history === isHistory;
   }).sort((a, b) => {
     const aStart = a.startTimeList?.[0] ?? a.startTime;
@@ -365,6 +391,8 @@ export default function MyReservations() {
 
   function retry() {
     setError('');
+    setRatings(null);
+    setRatingsFailed(false);
     setAttempt(value => value + 1);
   }
 
@@ -396,6 +424,13 @@ export default function MyReservations() {
             <Link to="/moje-rezervace" aria-current={!history ? 'page' : undefined}>Nadcházející</Link>
             <Link to="?zobrazeni=historie" aria-current={history ? 'page' : undefined}>Historie</Link>
           </nav>
+          {/* Hodnocení se týká jen proběhlých rezervací, proto hláška
+              jen v historii – tam chybí tlačítko „Ohodnotit“. */}
+          {ratingsFailed && history && (
+            <p className="my-reservations-note" role="status">
+              Hodnocení se teď nepodařilo načíst, hodnotit zkus prosím později.
+            </p>
+          )}
           {error ? (
             <div className="my-reservations-message" role="alert">
               <p>{error}</p>
@@ -413,9 +448,11 @@ export default function MyReservations() {
             <ul className="my-reservations-list">
               {visible.map(reservation => (
                 <ReservationCard
+                  now={now}
                   key={reservation.id}
                   reservation={reservation}
-                  rating={ratings.get(reservation.id)}
+                  rating={ratings?.get(reservation.id)}
+                  ratingsKnown={Boolean(ratings)}
                   onShow={() => setSelection(reservation)}
                 />
               ))}

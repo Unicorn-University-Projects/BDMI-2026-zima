@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import venueDao from "../../dao/venue-dao.js";
+import audit from "../../utils/audit-client.js";
 import { invalidDtoIn, normalizeText, trimDtoIn } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -23,6 +24,9 @@ const schema = {
 };
 
 const validate = ajv.compile(schema);
+
+// Pole areálu, jejichž změny se zapisují do auditu.
+const AUDITED_FIELDS = ["name", "street", "streetNumber", "city", "noteForAthletes", "email", "phone"];
 
 function isValidPhone(phone) {
   return /^\+?[\d\s()-]{9,20}$/.test(phone) && phone.replace(/\D/g, "").length >= 9;
@@ -105,6 +109,14 @@ async function updateAbl(req, res) {
       noteForAthletes,
       email,
       phone,
+    });
+
+    await audit.record({
+      entityType: "venue",
+      entityId: venue.id,
+      action: "update",
+      userId,
+      changes: audit.changedFields(venue, updatedVenue, AUDITED_FIELDS),
     });
 
     const dtoOut = { venue: updatedVenue };

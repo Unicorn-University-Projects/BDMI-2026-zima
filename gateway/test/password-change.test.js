@@ -15,6 +15,20 @@ function fakeAuth(req, res) {
       res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
       return res.end(JSON.stringify({ code: "user/getMe/failed" }));
     }
+    if (account === "network") return req.socket.destroy();
+    if (account === "invalid-json") {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end("{");
+    }
+    if (account === "slow") {
+      const timer = setTimeout(() => {
+        if (res.destroyed) return;
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ id: userId, passwordChangedAt: null }));
+      }, 3500);
+      res.on("close", () => clearTimeout(timer));
+      return;
+    }
     if (!account) {
       res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
       return res.end(JSON.stringify({ code: "user/notFound" }));
@@ -97,6 +111,49 @@ test("výpadek auth služby uživatele neodhlásí", async (t) => {
   assert.equal(res.status, 200);
 });
 
+test("nedostupná auth síťová služba neodhlásí uživatele", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const userId = "a0000000-0000-4000-8000-000000000109";
+  accounts.set(userId, "network");
+
+  const res = await listReservations(tokenIssuedAt(userId, nowSeconds()));
+
+  assert.equal(res.status, 200);
+  assert.equal(getMeCalls.filter((id) => id === userId).length, 1);
+});
+
+test("chybný passwordChangedAt se považuje za neznámý čas změny hesla", async () => {
+  const userId = "a0000000-0000-4000-8000-000000000110";
+  accounts.set(userId, { passwordChangedAt: "not-a-date" });
+
+  const res = await listReservations(tokenIssuedAt(userId, nowSeconds() - 60));
+
+  assert.equal(res.status, 200);
+  assert.equal(getMeCalls.filter((id) => id === userId).length, 1);
+});
+
+test("neparsovatelná odpověď auth služby nepřeruší požadavek", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const userId = "a0000000-0000-4000-8000-000000000111";
+  accounts.set(userId, "invalid-json");
+  const token = tokenIssuedAt(userId, nowSeconds());
+
+  assert.equal((await listReservations(token)).status, 200);
+  assert.equal((await listReservations(token)).status, 200);
+  assert.equal(getMeCalls.filter((id) => id === userId).length, 2);
+});
+
+test("timeout auth služby nepřeruší požadavek na chráněnou službu", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const userId = "a0000000-0000-4000-8000-000000000112";
+  accounts.set(userId, "slow");
+
+  const res = await listReservations(tokenIssuedAt(userId, nowSeconds()));
+
+  assert.equal(res.status, 200);
+  assert.equal(getMeCalls.filter((id) => id === userId).length, 1);
+});
+
 test("stav hesla se krátce pamatuje, auth se neptá při každém požadavku", async () => {
   const userId = "a0000000-0000-4000-8000-000000000107";
   accounts.set(userId, { passwordChangedAt: null });
@@ -107,6 +164,29 @@ test("stav hesla se krátce pamatuje, auth se neptá při každém požadavku", 
   }
 
   assert.equal(getMeCalls.filter((id) => id === userId).length, 1);
+});
+
+test("gateway použije stav hesla z cache a po expiraci odmítne starý token", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+
+  const userId = "a0000000-0000-4000-8000-000000000108";
+  accounts.set(userId, { passwordChangedAt: null });
+  const token = tokenIssuedAt(userId, Math.floor(now / 1000) - 60);
+
+  assert.equal((await listReservations(token)).status, 200);
+
+  accounts.set(userId, { passwordChangedAt: new Date(now).toISOString() });
+
+  assert.equal((await listReservations(token)).status, 200);
+  assert.equal(getMeCalls.filter((id) => id === userId).length, 1);
+
+  now += 10_001;
+  const res = await listReservations(token);
+
+  assert.equal(res.status, 401);
+  assert.equal(res.body.code, "user/unauthenticated");
+  assert.equal(getMeCalls.filter((id) => id === userId).length, 2);
 });
 
 test("veřejné příkazy se na heslo neptají", async () => {

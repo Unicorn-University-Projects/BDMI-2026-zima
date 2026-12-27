@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 
 export const USER_ID = "a0000000-0000-4000-8000-000000000003";
+const nativeFetch = globalThis.fetch;
 
 export function createKeyPair() {
   return crypto.generateKeyPairSync("rsa", {
@@ -29,7 +30,7 @@ export async function getUnusedPort() {
 // Připraví prostředí a spustí auth aplikaci na volném portu.
 // Proměnné prostředí se musí nastavit PŘED importem, protože je token.js
 // a sign-in-with-provider-abl.js čtou hned při načtení.
-export async function startAuth() {
+export async function startAuth({ providerConfig = {} } = {}) {
   const keys = createKeyPair();
   process.env.JWT_PRIVATE_KEY = toBase64(keys.privateKey);
   process.env.DB_HOST = "127.0.0.1";
@@ -44,6 +45,7 @@ export async function startAuth() {
   ]) {
     delete process.env[name];
   }
+  Object.assign(process.env, providerConfig);
 
   const { default: app } = await import("../src/app.js");
   const server = http.createServer(app);
@@ -53,7 +55,7 @@ export async function startAuth() {
   async function call(path, { method = "POST", headers = {}, body } = {}) {
     const requestHeaders = { ...headers };
     if (body !== undefined) requestHeaders["Content-Type"] = "application/json";
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await nativeFetch(`${baseUrl}${path}`, {
       method,
       headers: requestHeaders,
       body: body === undefined ? undefined : JSON.stringify(body),

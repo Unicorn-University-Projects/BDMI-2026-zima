@@ -3,6 +3,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao, { SlotTakenError, normalizeStartTimeList } from "../../dao/reservation-dao.js";
 import sportsGroundDao from "../../dao/sports-ground-dao.js";
+import audit from "../../utils/audit-client.js";
 import {
   addOneHour,
   dayOfWeekFromDate,
@@ -194,6 +195,20 @@ async function createAbl(req, res) {
       slotList: slotList.map(({ startTime, price }) => ({ startTime, price })),
       price: totalPrice,
       note,
+    });
+
+    await audit.record({
+      entityType: "reservation",
+      entityId: reservation.id,
+      action: "create",
+      userId: athleteId,
+      changes: {
+        sportsGroundId: reservation.sportsGroundId,
+        date: reservation.date,
+        startTime: reservation.startTime,
+        startTimeList: reservation.startTimeList,
+        price: reservation.price,
+      },
     });
 
     const dtoOut = {

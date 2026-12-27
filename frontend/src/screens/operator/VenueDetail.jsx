@@ -5,16 +5,19 @@ import Icon from '../../components/Icons';
 import BackLink from '../../components/common/BackLink';
 import AddSportsGroundDialog from '../../components/sportsGround/AddSportsGroundDialog';
 import SportsGroundList from '../../components/sportsGround/SportsGroundList';
-import { getMe } from '../../calls/auth';
 import {
   createSportsGround,
   deleteVenue,
-  getVenue,
+  listVenues,
   listSportsGrounds
 } from '../../calls/venues';
 
 export default function VenueDetail() {
   const { id } = useParams();
+  return <VenueContent key={id} id={id} />;
+}
+
+function VenueContent({ id }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -47,12 +50,10 @@ export default function VenueDetail() {
   }
 
   async function load() {
-    const [item, me] = await Promise.all([getVenue(id), getMe()]);
-
-    // NP-03: cizí areál se nezobrazuje, i když ho backend vrátit umí.
-    // Když by některý údaj chyběl, kontrola se nepoužije – o oprávnění
-    // stejně rozhoduje backend, tohle je jen to, co nemá chodit na obrazovku.
-    if (item.operatorId && me?.id && item.operatorId !== me.id) {
+    // Server vrací pouze areály přihlášeného provozovatele.
+    const venues = await listVenues();
+    const item = venues.find(venue => venue.id === id);
+    if (!item) {
       setForbidden(true);
       setVenue(null);
       setError('');
@@ -129,7 +130,7 @@ export default function VenueDetail() {
     return (
       <div className="venue-detail-page">
         <h1>Areál nebyl nalezen</h1>
-        <p>Tento areál patří jinému provozovateli.</p>
+        <p>Tento areál není v seznamu vašich areálů.</p>
 
         <BackLink to="/arealy" className="back">
           <Icon name="arrow" size={17} />

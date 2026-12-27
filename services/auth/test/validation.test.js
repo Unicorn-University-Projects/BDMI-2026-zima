@@ -177,6 +177,35 @@ describe("Obnova hesla", () => {
     assertInvalidDtoIn(res, "requestPasswordReset");
   });
 
+  test("requestPasswordReset uloží jen hash odkazu a neodhalí, zda účet existuje", async (t) => {
+    const { default: userDao } = await import("../src/dao/user-dao.js");
+    const email = "reset@test.cz";
+    const user = { id: USER_ID, email };
+    const findUser = t.mock.method(userDao, "getByEmail", async (value) => (value === email ? user : null));
+    const saveReset = t.mock.method(userDao, "updatePasswordReset", async () => {});
+    const log = t.mock.method(console, "log", () => {});
+
+    const existing = await auth.call("/user/requestPasswordReset", { body: { email } });
+    const missing = await auth.call("/user/requestPasswordReset", { body: { email: "missing@test.cz" } });
+
+    assert.equal(existing.status, 200);
+    assert.equal(missing.status, 200);
+    assert.equal(existing.body.message, missing.body.message);
+    assert.equal(findUser.mock.calls.length, 2);
+    assert.equal(saveReset.mock.calls.length, 1);
+    assert.equal(saveReset.mock.calls[0].arguments[0], USER_ID);
+
+    const [savedUserId, reset] = saveReset.mock.calls[0].arguments;
+    assert.equal(savedUserId, USER_ID);
+    assert.match(reset.tokenHash, /^[0-9a-f]{64}$/);
+    assert.ok(reset.expiresAt.getTime() > Date.now());
+    assert.ok(reset.expiresAt.getTime() <= Date.now() + 60 * 60 * 1000);
+
+    const resetToken = /\/obnova-hesla\/([0-9a-f]{64})$/.exec(log.mock.calls[0].arguments[0])?.[1];
+    assert.ok(resetToken);
+    assert.notEqual(reset.tokenHash, resetToken);
+  });
+
   test("resetPassword s tokenem v chybném formátu → 400", async () => {
     const res = await auth.call("/user/resetPassword", { body: { token: "abc", newPassword: "Heslo123!" } });
     assertInvalidDtoIn(res, "resetPassword");

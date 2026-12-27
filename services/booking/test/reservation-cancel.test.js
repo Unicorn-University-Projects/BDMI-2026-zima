@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { ATHLETE, GROUND, OPERATOR, startBooking } from "./helpers.js";
@@ -64,6 +65,59 @@ test("athlete can cancel exactly 24h before slot start and gets cancelledAt", as
   assert.equal(loaded.body.reservation.cancelledAt, result.body.reservation.cancelledAt);
   assert.equal(result.body.reservation.sportsGroundName, "Tenisový kurt č. 1");
   assert.ok(result.body.reservation.venueContact?.venueId);
+});
+
+test("cancellation audit records status changes and does not block on audit errors", async (t) => {
+  const records = [];
+  const auditState = { status: 201 };
+  const auditServer = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    records.push({ path: req.url, systemKey: req.headers["x-system-key"], body: JSON.parse(body) });
+    res.writeHead(auditState.status, { "Content-Type": "application/json" });
+    res.end("{}");
+  });
+  await new Promise((resolve) => auditServer.listen(0, "127.0.0.1", resolve));
+
+  const previousAuditUrl = process.env.AUDIT_URL;
+  const previousSystemKey = process.env.SYSTEM_KEY;
+  booking.clock.setNow("2026-11-23T10:00:00+01:00");
+  process.env.AUDIT_URL = `http://127.0.0.1:${auditServer.address().port}`;
+  process.env.SYSTEM_KEY = "booking-test-system-key";
+  const errorLog = t.mock.method(console, "error", () => {});
+  try {
+    const id = seedReservation({ date: "2026-11-24", startTime: "10:00", state: "confirmed" });
+    const first = await booking.call("/reservation/cancel", { body: { id } });
+
+    assert.equal(first.status, 200);
+    assert.deepEqual(records[0], {
+      path: "/audit/create",
+      systemKey: "booking-test-system-key",
+      body: {
+        entityType: "reservation",
+        entityId: id,
+        action: "status_change",
+        userId: ATHLETE["X-User-Id"],
+        changes: { status: { from: "confirmed", to: "cancelled" }, cancelledBy: "athlete" },
+      },
+    });
+
+    auditState.status = 500;
+    const secondId = seedReservation({ date: "2026-11-24", startTime: "11:00", state: "confirmed" });
+    const second = await booking.call("/reservation/cancel", { body: { id: secondId } });
+
+    assert.equal(second.status, 200);
+    assert.equal(booking.memoryStore.state.reservations.get(secondId).state, "cancelled");
+    assert.equal(records.length, 2);
+    assert.equal(errorLog.mock.calls.length, 1);
+  } finally {
+    auditServer.closeAllConnections();
+    await new Promise((resolve) => auditServer.close(resolve));
+    if (previousAuditUrl === undefined) delete process.env.AUDIT_URL;
+    else process.env.AUDIT_URL = previousAuditUrl;
+    if (previousSystemKey === undefined) delete process.env.SYSTEM_KEY;
+    else process.env.SYSTEM_KEY = previousSystemKey;
+  }
 });
 
 test("athlete cancel 23h59m before slot fails with venueContact", async () => {
@@ -250,4 +304,44 @@ test("create with startTimeList rejects when any slot is taken", async () => {
   assert.equal(created.status, 409);
   assert.equal(created.body.code, "reservation/create/slotUnavailable");
   assert.equal(created.body.params.startTime, "11:00");
+});
+
+test("confirm and reject work only for a slot that has not started yet", async () => {
+  // Pevný čas testů: pondělí 23. 11. 2026 10:30
+  const future = seedReservation({ date: "2026-11-23", startTime: "11:00", state: "created" });
+  const confirmed = await booking.call("/reservation/confirm", { headers: OPERATOR, body: { id: future } });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.equal(confirmed.body.reservation.state, "confirmed");
+
+  const futureReject = seedReservation({ date: "2026-11-24", startTime: "09:00", state: "created" });
+  const rejected = await booking.call("/reservation/reject", {
+    headers: OPERATOR,
+    body: { id: futureReject, rejectionReason: "obsazeno" },
+  });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+});
+
+test("confirm of a reservation in the past returns 409 and keeps the state", async () => {
+  const pastDay = seedReservation({ date: "2026-11-22", startTime: "18:00", state: "created" });
+  const startedToday = seedReservation({ date: "2026-11-23", startTime: "10:00", state: "created" });
+
+  for (const id of [pastDay, startedToday]) {
+    const result = await booking.call("/reservation/confirm", { headers: OPERATOR, body: { id } });
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.code, "reservation/confirm/slotInPast");
+    assert.equal(result.body.message, "Termín už proběhl, rezervaci nelze potvrdit.");
+    assert.equal(booking.memoryStore.state.reservations.get(id).state, "created");
+  }
+});
+
+test("reject of a reservation in the past returns 409 and keeps the state", async () => {
+  const id = seedReservation({ date: "2026-11-22", startTime: "18:00", state: "created" });
+  const result = await booking.call("/reservation/reject", {
+    headers: OPERATOR,
+    body: { id, rejectionReason: "obsazeno" },
+  });
+  assert.equal(result.status, 409, JSON.stringify(result.body));
+  assert.equal(result.body.code, "reservation/reject/slotInPast");
+  assert.equal(booking.memoryStore.state.reservations.get(id).state, "created");
+  assert.equal(booking.memoryStore.state.reservations.get(id).cancelledBy, null);
 });

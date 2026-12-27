@@ -12,7 +12,8 @@ info:
     **Profily** (`x-profiles` u každého příkazu):
     - `Public` – bez tokenu,
     - `Authenticated` – jakýkoli přihlášený uživatel s rolí,
-    - `Athlete` / `Operator` – jen sportovec / provozovatel.
+    - `Athlete` / `Operator` – jen sportovec / provozovatel,
+    - `System` – jen jiné služby se systémovým klíčem; přes gateway vrátí vždy 403.
 
     Uživatel bez zvolené role smí volat jen `auth/user/getMe` a `auth/user/setRole`,
     ostatní chráněné příkazy vrátí 403 `user/roleNotSet`.
@@ -31,6 +32,8 @@ tags:
     description: Vyhledávání volných termínů a rezervace
   - name: review
     description: Hodnocení sportovišť po proběhlé rezervaci
+  - name: audit
+    description: Interní auditní log (volají jen služby)
 
 paths:
   # ---------- auth ----------
@@ -732,7 +735,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "`reservation/confirm/invalidState`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`reservation/confirm/invalidState`, `reservation/confirm/slotInPast` (termín už začal)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /booking/reservation/reject:
     post:
@@ -756,7 +759,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "`reservation/reject/invalidState`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`reservation/reject/invalidState`, `reservation/reject/slotInPast` (termín už začal)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /booking/reservation/cancel:
     post:
@@ -862,6 +865,62 @@ paths:
                   warnings: { $ref: "#/components/schemas/Warnings" }
         "400": { $ref: "#/components/responses/RatingInvalidDtoIn" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ---------- audit ----------
+  /audit/audit/create:
+    post:
+      tags: [audit]
+      summary: Uloží záznam o změně do auditního logu (NP-04)
+      description: |
+        Interní příkaz. Volají ho služby auth, venue, booking a review napřímo (`POST {AUDIT_URL}/audit/create`)
+        s hlavičkou `X-System-Key`, ne přes gateway. Přes gateway vrátí vždy 403.
+        Záznam se uloží do tabulky `audit_log`.
+
+        Zapisované akce: areál `create`, `update` (v `changes` jen změněná pole `{ pole: { from, to } }`)
+        a `delete`; rezervace `create` a `status_change` (potvrzení, zamítnutí, zrušení,
+        v `changes` `{ status: { from, to } }`); uživatel `create` (registrace), `sign_in`,
+        `sign_in_failed` a `update` (volba role, změna a obnova hesla); hodnocení `create`.
+        U `sign_in_failed` je `userId` null a `entityId` je účet, na který se někdo zkoušel přihlásit,
+        nebo null, když účet neexistuje.
+      x-profiles: [System]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entityType, entityId, action]
+              properties:
+                entityType: { type: string, enum: [user, venue, sports_ground, price_list, opening_hours, reservation, rating] }
+                entityId: { type: [string, "null"], format: uuid, description: "Null jen u akce `sign_in_failed`" }
+                action: { type: string, enum: [create, update, delete, status_change, sign_in, sign_in_failed] }
+                userId: { type: [string, "null"], format: uuid, description: "Kdo změnu provedl, null = systém" }
+                changes: { type: [object, "null"], example: { status: { from: created, to: confirmed } } }
+      responses:
+        "201":
+          description: Záznam uložen
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  auditLog:
+                    type: object
+                    properties:
+                      id: { type: string, format: uuid }
+                      userId: { type: [string, "null"], format: uuid }
+                      entityType: { type: string }
+                      entityId: { type: [string, "null"], format: uuid }
+                      action: { type: string }
+                      changes: { type: [object, "null"] }
+                      createdAt: { type: string, format: date-time }
+                  warnings: { $ref: "#/components/schemas/Warnings" }
+        "400":
+          description: "`audit/invalidDtoIn`, v `params.invalidFields` jsou názvy chybných polí"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
 components:
@@ -1071,8 +1130,9 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        reservationId: { type: string, format: uuid }
-        athleteId: { type: string, format: uuid }
+        reservationId: { type: string, format: uuid, description: V seznamu hodnocení sportoviště jen u vlastního hodnocení. }
+        athleteId: { type: string, format: uuid, description: V seznamech jen u vlastního hodnocení. }
+        isMine: { type: boolean, description: Jen v seznamech – hodnocení patří přihlášenému uživateli. }
         sportsGroundId: { type: string, format: uuid }
         stars: { type: integer, minimum: 1, maximum: 5 }
         date: { type: string, format: date, description: Den hodnocení (Europe/Prague). }

@@ -1,7 +1,10 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import reservationDao from "../../dao/reservation-dao.js";
+import audit from "../../utils/audit-client.js";
+import clock from "../../utils/clock.js";
 import { getOwnedSportsGround } from "../../utils/ownership.js";
+import { isSlotInPast } from "../../utils/slot.js";
 import { forbidden, invalidDtoIn, trimDtoIn, unauthenticated } from "../../utils/validation.js";
 
 const ajv = new Ajv({ allErrors: true });
@@ -59,6 +62,15 @@ async function confirmAbl(req, res) {
       });
     }
 
+    // Potvrdit jde jen rezervaci s budoucím termínem (stejné pravidlo jako při vytvoření).
+    if (isSlotInPast(reservation.date, reservation.startTime, clock.now())) {
+      return res.status(409).json({
+        code: "reservation/confirm/slotInPast",
+        message: "Termín už proběhl, rezervaci nelze potvrdit.",
+        params: { id: reservation.id, date: reservation.date, startTime: reservation.startTime },
+      });
+    }
+
     const updated = await reservationDao.updateState(reservation.id, "created", "confirmed");
     if (!updated) {
       return res.status(409).json({
@@ -67,6 +79,14 @@ async function confirmAbl(req, res) {
         params: { id: reservation.id, state: reservation.state },
       });
     }
+
+    await audit.record({
+      entityType: "reservation",
+      entityId: reservation.id,
+      action: "status_change",
+      userId,
+      changes: { status: { from: reservation.state, to: updated.state } },
+    });
 
     const dtoOut = { reservation: updated };
     if (unsupportedKeyList.length > 0) {

@@ -58,7 +58,12 @@ function RateReservationContent() {
 
     Promise.all([
       listMyReservations(controller.signal),
-      mapRatingsByReservation([reservationId], controller.signal)
+      // Dokud hodnocení nejde ověřit, formulář se nenabídne – jinak by ho
+      // sportovec vyplnil zbytečně a review služba odeslání odmítla.
+      mapRatingsByReservation([reservationId], controller.signal).catch(e => {
+        if (e.name === 'AbortError') throw e;
+        throw new Error('Hodnocení se teď nepodařilo ověřit. Zkus to prosím později.');
+      })
     ])
       .then(([itemList, found]) => {
         setReservation(itemList.find(item => item.id === reservationId) ?? null);
@@ -135,7 +140,9 @@ function RateReservationContent() {
     return (
       <div className="search-message">
         <Icon name="star" size={28} />
-        <p>Tuhle rezervaci už jsi ohodnotil. Hodnocení jde poslat jen jednou.</p>
+        {/* Hláška mluví o rezervaci, ne o sportovci – oslovení v mužském
+            rodě sportovkyním nesedí a ostatní texty jsou taky neutrální. */}
+        <p>Tahle rezervace už je ohodnocená. Hodnocení jde poslat jen jednou.</p>
         <BackLink to={HISTORY_PATH} className="ps-btn ps-btn-outline">
           Zpět do historie
         </BackLink>

@@ -10,7 +10,7 @@ import { clearToken } from '../../calls/api';
 import { listReservationsByVenue } from '../../calls/reservations';
 import { listSportsGrounds, listVenues } from '../../calls/venues';
 
-import { addDays, pragueToday } from '../../utils/slotDates';
+import { addDays, isSlotInPast, pragueToday } from '../../utils/slotDates';
 import {
   dayLongLabel,
   gridHours,
@@ -117,7 +117,11 @@ export default function ReservationOverview() {
       listReservationsByVenue(venueId, { state: 'created', dateFrom: today })
     ])
       .then(([sportsGrounds, week, pending]) => {
-        if (!cancelled) setData({ loading: false, error: '', sportsGrounds, week, pending });
+        // Rezervace, jejíž termín už začal, nejde potvrdit ani zamítnout, proto se nenabízí
+        const actionablePending = pending.filter(item => !isSlotInPast(item.date, item.startTime));
+        if (!cancelled) {
+          setData({ loading: false, error: '', sportsGrounds, week, pending: actionablePending });
+        }
       })
       .catch(e => {
         if (cancelled || handleAuthError(e)) return;

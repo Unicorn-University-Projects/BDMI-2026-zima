@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Ovládání dema PlaySpot. Nápověda: playspot help
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+REPO="${PLAYSPOT_REPO:-https://github.com/Unicorn-University-Projects/BDMI-2026-zima.git}"
+SRC="$DIR/src"
+APPS="audit auth venue booking review gateway web"
+BUILDER=playspot-demo
+BUILD_MB=400    # strop paměti pro sestavení
+RESERVE_MB=150  # tolik musí serveru při sestavení zbýt
+cd "$DIR"
+
+say() { printf '\n==> %s\n' "$*"; }
+die() { printf 'CHYBA: %s\n' "$*" >&2; exit 1; }
+current() { cat "$DIR/.current" 2>/dev/null || true; }
+port() { sed -n 's/^WEB_PORT=//p' "$DIR/.env"; }
+dc() { TAG="${TAG:-$(current)}" docker compose --project-directory "$DIR" -f "$DIR/compose.yml" "$@"; }
+
+need_deployed() { [ -n "$(current)" ] || die "Demo ještě není nasazené. Spusť: playspot deploy"; }
+
+# Tajemství vzniknou jednou na serveru a nikdy neopustí .env.
+init_env() {
+  [ -f .env ] && return 0
+  say "Generuji nová tajemství do $DIR/.env"
+  local key; key="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
+  (
+    umask 077
+    {
+      echo "PUBLIC_URL=https://playspot.huuhuu.hu"
+      echo "WEB_PORT=8088"
+      echo "DB_PASSWORD=$(openssl rand -hex 24)"
+      echo "DB_ROOT_PASSWORD=$(openssl rand -hex 24)"
+      echo "GATEWAY_INTERNAL_SECRET=$(openssl rand -hex 32)"
+      echo "SYSTEM_KEY=$(openssl rand -hex 32)"
+      echo "JWT_PRIVATE_KEY=$(printf '%s\n' "$key" | openssl base64 -A)"
+      echo "JWT_PUBLIC_KEY=$(printf '%s\n' "$key" | openssl pkey -pubout | openssl base64 -A)"
+    } > .env.tmp
+  )
+  mv .env.tmp .env
+}
+
+free_mb() { awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 99999; }
+enough_memory() { [ "$(free_mb)" -ge $((BUILD_MB + RESERVE_MB)) ]; }
+
+# Sestavuje v odděleném kontejneru s pevným stropem paměti a jedním jádrem.
+# Když strop nestačí, skončí jen sestavení; ostatních služeb na serveru se to nedotkne.
+build_apps() {
+  local app ok=0
+  docker buildx inspect "$BUILDER" >/dev/null 2>&1 ||
+    docker buildx create --name "$BUILDER" --driver docker-container \
+      --driver-opt "memory=${BUILD_MB}m,memory-swap=${BUILD_MB}m,cpu-period=100000,cpu-quota=100000" >/dev/null
+  for app in $APPS; do
+    say "Sestavuji $app"
+    dc build -q --builder "$BUILDER" "$app" || { ok=1; break; }
+  done
+  docker buildx stop "$BUILDER" >/dev/null 2>&1 || true
+  return $ok
+}
+
+# Vrátí zdrojáky na předchozí verzi a znovu ji spustí, pokud byla kvůli paměti zastavená.
+keep_previous() {
+  [ -n "$1" ] || return 0
+  TAG="$1"
+  git -C "$SRC" checkout -q --force --detach "$1"
+  dc up -d --wait
+}
+
+# Databázi vždy vytvoří znovu podle schématu nasazeného commitu a nahraje demo data.
+load_data() {
+  say "Obnovuji databázi a demo data"
+  {
+    echo "DROP DATABASE IF EXISTS playspot_demo;"
+    echo "CREATE DATABASE playspot_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    echo "USE playspot_demo;"
+    local s
+    for s in auth venue booking review audit; do
+      if [ -f "$SRC/services/$s/db/init.sql" ]; then cat "$SRC/services/$s/db/init.sql"; echo; fi
+    done
+    echo "SET @demo_today = '$(TZ=Europe/Prague date +%F)';"
+    cat "$SRC/db/seed_demo.sql"
+  } | dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --default-character-set=utf8mb4 -h127.0.0.1 -u"$MYSQL_USER"'
+}
+
+# Spustí verzi $TAG: databáze → čistá data → služby → kontrola.
+start_version() {
+  dc up -d --wait mysql &&
+    dc stop $APPS &&
+    load_data &&
+    dc up -d --wait --wait-timeout 180 --remove-orphans &&
+    smoke_test
+}
+
+smoke_test() {
+  say "Kontroluji aplikaci"
+  local url token; url="http://127.0.0.1:$(port)"
+  [ "$(curl -fsS "$url/version.txt")" = "$TAG" ] || { echo "Neběží očekávaná verze."; return 1; }
+  curl -fsS "$url/" | grep -q 'id="root"' || { echo "Frontend neodpovídá."; return 1; }
+  token="$(curl -fsS -H 'Content-Type: application/json' \
+    -d '{"email":"jana.novakova@demo.cz","password":"Demo1234"}' "$url/api/auth/user/signIn" |
+    sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+  [ -n "$token" ] || { echo "Přihlášení demo účtem selhalo."; return 1; }
+  curl -fsS -H "Authorization: Bearer $token" "$url/api/booking/reservation/listMine" |
+    grep -q '"itemList":\[{' || { echo "Rezervace se nenačetly."; return 1; }
+  echo "Frontend, přihlášení a rezervace fungují."
+}
+
+cmd_deploy() {
+  local ref="${1:-main}" commit previous
+  case "$ref" in -*) die "Neplatná verze: $ref" ;; esac
+  init_env
+  [ -d "$SRC/.git" ] || { say "Stahuji repozitář"; git clone -q "$REPO" "$SRC"; }
+  git -C "$SRC" fetch -q --prune origin
+  commit="$(git -C "$SRC" rev-parse -q --verify "origin/$ref^{commit}" ||
+    git -C "$SRC" rev-parse -q --verify "$ref^{commit}")" || die "Verze '$ref' v gitu není."
+  git -C "$SRC" cat-file -e "$commit:db/seed_demo.sql" 2>/dev/null ||
+    die "Commit $ref ještě nemá demo data, nejstarší použitelný je 820c19d."
+  previous="$(current)"
+  TAG="$(git -C "$SRC" rev-parse --short=10 "$commit")"
+
+  say "Nasazuji $(git -C "$SRC" log -1 --date=short --format='%h (%ad) %s' "$commit")"
+  git -C "$SRC" checkout -q --force --detach "$commit"
+  # Stará verze při sestavení běží dál. Když je málo paměti, na tu dobu se zastaví.
+  if ! enough_memory && [ -n "$previous" ]; then
+    say "Volných je jen $(free_mb) MB, demo se na dobu sestavení zastaví"
+    dc stop
+  fi
+  if ! enough_memory; then
+    local have; have="$(free_mb)"
+    keep_previous "$previous"
+    die "Volných je jen $have MB, k sestavení je potřeba $((BUILD_MB + RESERVE_MB)) MB. Zkus to později."
+  fi
+  if ! build_apps; then
+    keep_previous "$previous"
+    die "Sestavení selhalo, zůstává předchozí verze ${previous:-(žádná)}."
+  fi
+
+  if ! start_version; then
+    dc logs --tail 20 $APPS || true
+    [ -n "$previous" ] || die "Nasazení selhalo."
+    say "Nová verze neprošla, vracím $previous"
+    TAG="$previous"
+    git -C "$SRC" checkout -q --force --detach "$previous"
+    start_version || die "Selhal i návrat na $previous."
+    die "Nasazení selhalo, běží předchozí verze $previous."
+  fi
+  echo "$TAG" > .current
+  remove_images "$TAG" "$previous"
+  say "Hotovo, běží $TAG"
+}
+
+# Smaže image dema kromě zadaných verzí.
+remove_images() {
+  local image tag
+  docker image ls --filter 'reference=playspot-demo/*' --format '{{.Repository}}:{{.Tag}}' | while read -r image; do
+    tag="${image##*:}"
+    case " $* " in *" $tag "*) ;; *) docker image rm "$image" >/dev/null || true ;; esac
+  done
+}
+
+cmd_reset_data() {
+  need_deployed
+  TAG="$(current)"
+  start_version || die "Obnova dat selhala."
+  say "Demo data jsou obnovená"
+}
+
+cmd_status() {
+  need_deployed
+  git -C "$SRC" log -1 --date=short --format='Běží: %h (%ad) %s' "$(current)"
+  dc ps --format 'table {{.Service}}\t{{.Status}}'
+}
+
+cmd_remove() {
+  local answer
+  read -r -p "Smazat celé demo včetně dat a složky $DIR? Napiš ano: " answer
+  [ "$answer" = ano ] || die "Zrušeno."
+  [ -f .env ] && TAG="$(current)" && TAG="${TAG:-zadny}" dc down -v --remove-orphans
+  remove_images
+  docker buildx rm "$BUILDER" >/dev/null 2>&1 || true
+  if [ "$(readlink -f /usr/local/bin/playspot 2>/dev/null)" = "$DIR/playspot" ]; then rm -f /usr/local/bin/playspot; fi
+  cd /
+  rm -rf "$DIR"
+  cat <<'TXT'
+
+Demo je smazané. Zbývá odebrat web z Apache a certifikát:
+  sudo a2dissite playspot playspot-le-ssl
+  sudo rm /etc/apache2/sites-available/playspot*.conf
+  sudo systemctl reload apache2
+  sudo certbot delete --cert-name playspot.huuhuu.hu
+A v Cloudflare DNS záznam playspot.
+TXT
+}
+
+case "${1:-help}" in
+  deploy)     cmd_deploy "${2:-main}" ;;
+  reset-data) cmd_reset_data ;;
+  status)     cmd_status ;;
+  logs)       need_deployed; shift; dc logs --tail 100 "$@" ;;
+  remove)     cmd_remove ;;
+  *) cat <<'TXT'
+playspot deploy [verze]   nasadí main, nebo zadaný commit, větev či tag (data se obnoví)
+playspot reset-data       obnoví demo data
+playspot status           běžící verze a stav služeb
+playspot logs [služba]    posledních 100 řádků logu
+playspot remove           smaže celé demo
+TXT
+  ;;
+esac

@@ -1,5 +1,6 @@
 import express from "express";
 import requireSystem from "./middleware/require-system.js";
+import auditController from "./controllers/audit-controller.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handlers.js";
 
 export const SERVICE_NAME = "audit";
@@ -12,6 +13,7 @@ app.get("/health", (req, res) => {
 });
 
 app.use("/audit", requireSystem);
+app.use("/audit", auditController);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
