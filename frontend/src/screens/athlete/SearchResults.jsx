@@ -11,37 +11,61 @@ import SearchProvider, { useSearch } from '../../providers/SearchProvider';
 
 import '../../styles/search.css';
 
-// ==========================================
-// VÝSLEDKY VYHLEDÁVÁNÍ (BUC-01, obrazovky 1.2 a 1.2-A1)
-// ==========================================
-//
-// Obrazovka jen skládá komponenty. Kritéria, výsledky a akce drží
-// SearchProvider, data chodí z booking služby přes calls/search.js.
-
+// Výsledky vyhledávání a prázdný stav (BUC-01, obrazovky 1.2 a 1.2-A1).
 function SearchResultsContent() {
   const { criteria, result, loading, error, search, setSort, pickDate } = useSearch();
+  const { sport, lokalita, datum, sort } = criteria;
 
-  // Formulář je řízený lokálně, do URL se zapíše až při odeslání.
+  // Rozpracované změny uložíme do URL až po odeslání formuláře.
   const [form, setForm] = useState(criteria);
+  const [editField, setEditField] = useState('');
 
   useEffect(() => {
-    setForm(criteria);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [criteria.sport, criteria.lokalita, criteria.datum, criteria.sort]);
+    setForm({ sport, lokalita, datum, sort });
+    setEditField('');
+  }, [sport, lokalita, datum, sort]);
+
+  // Pole dostane fokus až po zobrazení formuláře.
+  useEffect(() => {
+    if (editField) document.getElementById(editField)?.focus();
+  }, [editField]);
+
+  function handleSearch(values) {
+    setEditField('');
+    search(values);
+  }
+
+  const showEmptySearch = !loading && !error && result?.total === 0 && !editField;
 
   return (
-    <div className="search-page">
+    <div className={showEmptySearch ? 'search-page search-page--empty' : 'search-page'}>
       <AthleteTopBar active="hledat" />
 
       <div className="search-content">
-        <h1 className="search-title">Najdi volné sportoviště</h1>
+        {showEmptySearch ? (
+          <NoFreeSportsGround
+            sport={sport}
+            datum={datum}
+            lokalita={lokalita}
+            nextFreeDate={result.nextFreeDate}
+            onPickDate={pickDate}
+            onEditSearch={() => setEditField('search-sport')}
+            onEditLocation={() => setEditField('search-lokalita')}
+          />
+        ) : (
+          <>
+            <h1 className="search-title">
+              {editField ? 'Uprav hledání' : 'Najdi volné sportoviště'}
+            </h1>
 
-        <SearchCard
-          values={form}
-          onChange={setForm}
-          onSubmit={search}
-          disabled={loading}
-        />
+            <SearchCard
+              values={form}
+              onChange={setForm}
+              onSubmit={handleSearch}
+              disabled={loading}
+            />
+          </>
+        )}
 
         {loading && <p className="search-message">Hledám volná sportoviště…</p>}
 
@@ -51,7 +75,6 @@ function SearchResultsContent() {
           </p>
         )}
 
-        {/* Odkaz na výsledky bez kritérií – není co hledat. */}
         {!loading && !error && !result && (
           <p className="search-message">Vyber sport a zadej lokalitu.</p>
         )}
@@ -60,25 +83,16 @@ function SearchResultsContent() {
           <>
             <ResultsToolbar
               total={result.total}
-              sort={criteria.sort}
+              sort={sort}
               onSortChange={setSort}
             />
 
             <ul className="search-results">
               {result.itemList.map(item => (
-                <SportsGroundResultCard key={item.id} item={item} date={criteria.datum} />
+                <SportsGroundResultCard key={item.id} item={item} date={datum} />
               ))}
             </ul>
           </>
-        )}
-
-        {!loading && !error && result && result.total === 0 && (
-          <NoFreeSportsGround
-            datum={criteria.datum}
-            lokalita={criteria.lokalita}
-            nextFreeDate={result.nextFreeDate}
-            onPickDate={pickDate}
-          />
         )}
       </div>
     </div>

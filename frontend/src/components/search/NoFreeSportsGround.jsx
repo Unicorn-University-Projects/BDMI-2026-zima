@@ -1,42 +1,49 @@
-import React from 'react';
+import React from "react";
 
-import Icon from '../Icons';
-import { cityLocative, formatLongDateAccusative, formatShortDate } from '../../utils/searchParams';
+import Icon from "../Icons";
+import { formatShortDate, fromIsoDate } from "../../utils/searchParams";
+import { SPORT_OPTIONS } from "../../utils/sportOptions";
 
-// ==========================================
-// ŽÁDNÉ VOLNÉ SPORTOVIŠTĚ (1.2-A1)
-// ==========================================
-//
-// Kromě sdělení nabízí i cestu dál: nejbližší volný den, který spočítal
-// backend. Stačí přepsat kritéria v URL.
-//
-// TODO: návrh má i „Hledat v širším okolí“, ale sportsGround/search bere
-// město jako povinné a hledá podle jeho začátku, takže hledání bez
-// lokality nebo v okolí zatím nejde. Až to API umožní, vrátit tlačítko
-// i akci, která vyhledá okolí, zpátky.
+const dateFormatter = new Intl.DateTimeFormat("cs-CZ", {
+  weekday: "long",
+  day: "numeric",
+  month: "numeric",
+});
 
 export default function NoFreeSportsGround({
+  sport,
   datum,
   lokalita,
   nextFreeDate,
-  onPickDate
+  onPickDate,
+  onEditSearch,
+  onEditLocation,
 }) {
-  // Bez známého 6. pádu raději větu bez názvu města než „v Praha“.
-  const mesto = cityLocative(lokalita);
-  const kde = mesto ? ` v ${mesto}` : '';
+  const sportName =
+    SPORT_OPTIONS.find((option) => option.code === sport)?.name ?? sport;
+  const date = fromIsoDate(datum);
+  const title = [sportName, lokalita, date && dateFormatter.format(date)]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section className="search-empty">
-      <span className="search-empty-icon">
-        <Icon name="calendar" size={28} />
-      </span>
+      <button
+        type="button"
+        className="search-empty-link"
+        onClick={onEditSearch}
+      >
+        ← Upravit hledání
+      </button>
 
-      <h2>Na {formatLongDateAccusative(datum)} je{kde} vše obsazeno</h2>
+      <h1 className="search-empty-title">{title}</h1>
 
-      <p>
-        Pro zadaná kritéria teď není volné žádné sportoviště.
-        Zkus jiný den nebo jinou lokalitu.
-      </p>
+      <div className="search-empty-message" role="status">
+        <Icon name="info" size={22} />
+        <p>Pro zadaná kritéria nejsou k dispozici žádná volná sportoviště.</p>
+      </div>
+
+      <h2>Zkus upravit hledání</h2>
 
       <div className="search-empty-actions">
         {nextFreeDate && (
@@ -45,10 +52,25 @@ export default function NoFreeSportsGround({
             className="search-submit"
             onClick={() => onPickDate(nextFreeDate)}
           >
-            <Icon name="calendar" size={18} />
-            Nejbližší volno: {formatShortDate(nextFreeDate)}
+            Nejbližší den s volnem: {formatShortDate(nextFreeDate)}
           </button>
         )}
+
+        <button
+          type="button"
+          className="search-btn-outline"
+          onClick={onEditLocation}
+        >
+          Změnit lokalitu
+        </button>
+
+        <button
+          type="button"
+          className="search-empty-link"
+          onClick={onEditSearch}
+        >
+          Změnit sport nebo datum
+        </button>
       </div>
     </section>
   );
