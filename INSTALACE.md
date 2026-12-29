@@ -165,8 +165,41 @@ Pokud `LOCAL_DB_PASSWORD` změníte, nastavte stejnou hodnotu i do `DB_PASSWORD`
 | `services/auth/.env`, `services/venue/.env`, `services/booking/.env`, `services/review/.env` | `AUDIT_URL` | `http://127.0.0.1:4005` | adresa Audit service pro zápis změn (v Dockeru ji přepíše `docker-compose.yml`); bez ní se audit nezapisuje |
 | | `SYSTEM_KEY` | stejná hodnota jako v `services/audit/.env` | systémový klíč pro zápis do auditu |
 | `frontend/.env` | `VITE_API_URL` | `http://localhost:4000` | adresa gateway, kterou volá frontend |
+| | `VITE_GOOGLE_CLIENT_ID`, `VITE_MICROSOFT_CLIENT_ID` | nevyplněno | volitelné, stejné Client ID jako v `services/auth/.env` |
 
-Bez vyplněných OAuth proměnných vrací `signInWithProvider` chybu `providerNotSupported`. Registrace a přihlášení e-mailem a heslem fungují i bez nich.
+Bez vyplněných OAuth proměnných ukáže frontend u tlačítka hlášku „Přihlášení přes … zatím není dostupné.“ a backend vrací u `signInWithProvider` chybu `providerNotSupported`. Registrace a přihlášení e-mailem a heslem fungují i bez nich.
+
+### 4.6 Přihlášení přes Google a Microsoft (volitelné)
+
+Uživatel se po kliknutí na tlačítko přihlásí u poskytovatele. Ten ho vrátí na adresu frontendu `/prihlaseni/google` nebo `/prihlaseni/microsoft` s jednorázovým kódem. Frontend kód pošle backendu a backend ho s Client Secret vymění za identitu uživatele. Nový uživatel si potom vybere roli.
+
+Adresa pro návrat musí být na třech místech **stejná**: u poskytovatele, v `*_REDIRECT_URI` v `services/auth/.env` a v adrese, na které běží frontend. Lokálně je to `http://localhost:5173/prihlaseni/google` a `http://localhost:5173/prihlaseni/microsoft`. Mimo localhost musí frontend běžet přes HTTPS, jinak prohlížeč přihlášení nespustí.
+
+**Google**
+
+1. V [Google Cloud Console](https://console.cloud.google.com/) vytvořte projekt a v části *APIs & Services, OAuth consent screen* nastavte obrazovku souhlasu (typ External, scopes `openid`, `email`, `profile`). Dokud je aplikace v režimu Testing, přidejte do *Test users* účty, kterými se budete přihlašovat.
+2. V *Credentials, Create credentials, OAuth client ID* zvolte typ **Web application**, do *Authorized redirect URIs* zadejte `http://localhost:5173/prihlaseni/google`.
+3. Client ID a Client Secret vložte do `services/auth/.env`:
+   ```env
+   GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=…
+   GOOGLE_REDIRECT_URI=http://localhost:5173/prihlaseni/google
+   ```
+   a Client ID také do `frontend/.env` jako `VITE_GOOGLE_CLIENT_ID`.
+
+**Microsoft**
+
+1. V [Microsoft Entra admin center](https://entra.microsoft.com/) otevřete *App registrations, New registration*. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**. Redirect URI: platforma **Web**, adresa `http://localhost:5173/prihlaseni/microsoft`.
+2. V *Certificates & secrets* vytvořte nový Client secret a zkopírujte jeho **Value**.
+3. Hodnoty vložte do `services/auth/.env`:
+   ```env
+   MICROSOFT_CLIENT_ID=<Application (client) ID>
+   MICROSOFT_CLIENT_SECRET=<Value z Client secret>
+   MICROSOFT_REDIRECT_URI=http://localhost:5173/prihlaseni/microsoft
+   ```
+   a Application (client) ID také do `frontend/.env` jako `VITE_MICROSOFT_CLIENT_ID`.
+
+Po změně `.env` restartujte Auth service i frontend (Vite čte `.env` jen při startu).
 
 ---
 
