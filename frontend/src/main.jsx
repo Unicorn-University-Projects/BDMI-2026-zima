@@ -326,6 +326,7 @@ function Root() {
           Všechny cesty sdílí jednu komponentu App, takže se její stav nezahazuje při přepínání. */}
       <Route element={<App />}>
         <Route path="/prihlaseni" element={null} />
+        <Route path="/prihlaseni/:provider" element={null} />
         <Route path="/registrace" element={null} />
         <Route path="/registrace/role" element={null} />
         <Route path="/zapomenute-heslo" element={null} />

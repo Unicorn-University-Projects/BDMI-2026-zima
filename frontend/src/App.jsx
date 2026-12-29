@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { getToken, setToken as ulozitToken, clearToken } from './calls/api';
+import { signInWithProvider, setRole as nastavitRoli } from './calls/auth';
+import { PENDING_KEY, PROVIDERS, parseProviderCallback, prepareProviderSignIn, providerErrorMessage } from './utils/oauth';
 import SearchCard from './components/search/SearchCard';
 import { accountFieldErrors } from './utils/account';
 import { SPORT_OPTIONS } from './utils/sportOptions';
@@ -10,6 +12,12 @@ import './App.css';
 // Adresa API gateway (backend na portu 4000)
 // Adresa gateway se čte z frontend/.env (VITE_API_URL); když chybí, použije se localhost:4000
 const API_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:4000'}/auth`;
+
+// Client ID aplikací u Googlu a Microsoftu (frontend/.env). Bez nich tlačítko jen ohlásí nedostupnost.
+const CLIENT_IDS = {
+  google: import.meta.env.VITE_GOOGLE_CLIENT_ID,
+  microsoft: import.meta.env.VITE_MICROSOFT_CLIENT_ID,
+};
 
 // Adresy jednotlivých obrazovek (musí odpovídat cestám v main.jsx)
 const PATHS = {
@@ -29,6 +37,7 @@ function screenFromPath(pathname) {
   if (pathname.startsWith('/registrace')) return 'register';
   if (pathname.startsWith('/zapomenute-heslo')) return 'forgot';
   if (pathname.startsWith('/hledat')) return getToken() ? 'home' : 'login';
+  if (/^\/prihlaseni\/(google|microsoft)$/.test(pathname)) return 'providerCallback';
   return 'login';
 }
 
@@ -296,7 +305,7 @@ function DevBar({ onSelect }) {
 // ==================================================
 function App() {
   // --- NAVIGACE ---
-  // login | register | forgot | checkEmail | reset | expired | home
+  // login | register | roleChoice | providerCallback | forgot | checkEmail | reset | expired | home
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const [screen, setScreenState] = useState(() => screenFromPath(pathname));
@@ -334,7 +343,7 @@ function App() {
   const [surName, setSurName] = useState('');
   const [role, setRole] = useState('athlete'); // athlete = Sportovec, operator = Provozovatel
   const [termsAccepted, setTermsAccepted] = useState(false);
-  // Volba role po přihlášení přes poskytovatele (zatím jen příprava, bez funkčnosti)
+  // Volba role po prvním přihlášení přes poskytovatele
   const [provider, setProvider] = useState('google'); // google | microsoft
   const [providerEmail, setProviderEmail] = useState('');
 
@@ -405,6 +414,16 @@ function App() {
         const data = await res.json();
         const u = data.user || data; // odpověď může být { user: {...} } nebo přímo uživatel
         setUzivatel(u);
+        // Nový účet z Googlu nebo Microsoftu ještě nemá roli, musí si ji nejdřív vybrat
+        if (!u.role) {
+          const propojeni = u.authProviders?.[0];
+          setProvider(propojeni?.provider || 'google');
+          setProviderEmail(propojeni?.email || u.email);
+          setRole('athlete');
+          setTermsAccepted(false);
+          setScreen('roleChoice');
+          return;
+        }
         // Provozovatel pokračuje do správy areálů, sportovec na úvodní stránku s vyhledáváním
         if (u.role === 'operator') {
           navigate('/arealy', { replace: true });
@@ -587,23 +606,83 @@ function App() {
     }
   };
 
-  const handleSocial = (nazev) => {
+  // --- PŘIHLÁŠENÍ PŘES GOOGLE / MICROSOFT ---
+  // Přesměruje k poskytovateli; ten uživatele vrátí na /prihlaseni/<provider>
+  const handleSocial = async (p) => {
     vycistitZpravy();
-    setErrorMsg(`Přihlášení přes ${nazev} zatím není dostupné.`);
+    const nazev = PROVIDERS[p].name;
+    if (!CLIENT_IDS[p]) {
+      setErrorMsg(`Přihlášení přes ${nazev} zatím není dostupné.`);
+      return;
+    }
+    try {
+      const { url, pending } = await prepareProviderSignIn(p, CLIENT_IDS[p], window.location.origin);
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+      window.location.assign(url);
+    } catch (err) {
+      // crypto.subtle je dostupné jen přes HTTPS nebo na localhostu
+      setErrorMsg(`Přihlášení přes ${nazev} teď nejde spustit. Zkus to prosím znovu.`);
+    }
   };
 
-  // --- VOLBA ROLE PO PŘIHLÁŠENÍ PŘES POSKYTOVATELE ---
-  // PŘIPRAVENO, ZATÍM BEZ FUNKČNOSTI. Až bude hotové přihlášení přes poskytovatele,
-  // sem patří: POST /user/setRole { role, termsAccepted } s hlavičkou Authorization: Bearer <token>.
-  // Backend vrátí NOVÝ token (starý roli neobsahuje) -> uložit do localStorage (setToken z calls/api) a setToken(...).
-  const handleRoleChoice = (e) => {
+  // Návrat od poskytovatele: POST /user/signInWithProvider
+  const dokoncitPrihlaseniPresPoskytovatele = async (p) => {
+    const pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null');
+    sessionStorage.removeItem(PENDING_KEY);
+    const vysledek = parseProviderCallback(p, search, pending);
+    // replace: tlačítko Zpět se na jednorázovou adresu s kódem už nevrátí
+    navigate('/prihlaseni', { replace: true });
+    if (vysledek.error) {
+      setErrorMsg(vysledek.error);
+      return;
+    }
+    try {
+      const data = await signInWithProvider({ provider: p, ...vysledek });
+      ulozitToken(data.token);
+      setNacitam(true);
+      setToken(data.token); // useEffect načte uživatele; bez role ukáže volbu role
+    } catch (err) {
+      setErrorMsg(providerErrorMessage(err));
+    }
+  };
+
+  // Kód od poskytovatele jde vyměnit jen jednou, proto se návrat zpracuje jen jednou
+  const navratZpracovan = useRef(false);
+  useEffect(() => {
+    const m = pathname.match(/^\/prihlaseni\/(google|microsoft)$/);
+    if (!m || navratZpracovan.current) return;
+    navratZpracovan.current = true;
+    dokoncitPrihlaseniPresPoskytovatele(m[1]);
+  }, [pathname]);
+
+  // --- VOLBA ROLE PO PŘIHLÁŠENÍ PŘES POSKYTOVATELE: POST /user/setRole ---
+  const handleRoleChoice = async (e) => {
     e.preventDefault();
     vycistitZpravy();
     if (!termsAccepted) {
       setErrorMsg('Musíš souhlasit s podmínkami používání.');
       return;
     }
-    setErrorMsg('Dokončení přihlášení přes poskytovatele zatím není dostupné.');
+    setOdesilam(true);
+    try {
+      // Backend vrátí NOVÝ token, starý roli neobsahuje
+      const data = await nastavitRoli(role);
+      ulozitToken(data.token);
+      setNacitam(true);
+      setToken(data.token);
+    } catch (err) {
+      if (err.code === 'user/setRole/roleAlreadySet') {
+        setNacitam(true);
+        nactiUzivatele(getToken());
+      } else if (err.status === 401) {
+        odhlasit();
+        setErrorMsg('Přihlášení vypršelo. Přihlas se prosím znovu.');
+      } else {
+        setErrorMsg(providerErrorMessage(err));
+      }
+    } finally {
+      setOdesilam(false);
+    }
   };
 
   // Přepnutí na zvolenou obrazovku s ukázkovými daty (bez backendu)
@@ -901,6 +980,14 @@ function App() {
               </div>
             )}
 
+            {/* ---------- NÁVRAT OD POSKYTOVATELE ---------- */}
+            {screen === 'providerCallback' && (
+              <div role="status">
+                <h1 className="ps-h1">Přihlašuji…</h1>
+                <p className="ps-sub">Dokončuji přihlášení přes {PROVIDERS[pathname.split('/')[2]]?.name}.</p>
+              </div>
+            )}
+
             {/* ---------- JEŠTĚ JEDNA VĚC (volba role po přihlášení přes poskytovatele) ---------- */}
             {screen === 'roleChoice' && (
               <form onSubmit={handleRoleChoice}>
@@ -917,8 +1004,8 @@ function App() {
 
                 <Checkbox checked={termsAccepted} onChange={setTermsAccepted}>Souhlasím s podmínkami používání</Checkbox>
 
-                <button type="submit" className="ps-btn">Pokračovat</button>
-                <p className="ps-center"><button type="button" className="ps-link" onClick={() => prejit('login')}>Použít jiný účet</button></p>
+                <button type="submit" className="ps-btn" disabled={odesilam}>{odesilam ? 'Ukládám…' : 'Pokračovat'}</button>
+                <p className="ps-center"><button type="button" className="ps-link" onClick={odhlasit}>Použít jiný účet</button></p>
               </form>
             )}
 
@@ -926,8 +1013,8 @@ function App() {
             {zobrazitSocialni && (
               <>
                 <div className="ps-divider">nebo pokračuj přes</div>
-                <button type="button" className="ps-social" onClick={() => handleSocial('Google')}><GoogleLogo />Pokračovat přes Google</button>
-                <button type="button" className="ps-social" onClick={() => handleSocial('Microsoft')}><MicrosoftLogo />Pokračovat přes Microsoft</button>
+                <button type="button" className="ps-social" onClick={() => handleSocial('google')}><GoogleLogo />Pokračovat přes Google</button>
+                <button type="button" className="ps-social" onClick={() => handleSocial('microsoft')}><MicrosoftLogo />Pokračovat přes Microsoft</button>
 
                 <p className="ps-center">
                   Nemáš účet? <button type="button" className="ps-link" onClick={() => prejit('register')}>Zaregistruj se</button>
