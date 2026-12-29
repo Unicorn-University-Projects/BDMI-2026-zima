@@ -43,7 +43,7 @@ services:
     build:
       context: ./src/frontend
       dockerfile: ../../web/Dockerfile
-      args: { COMMIT: "${TAG}" }
+      args: { COMMIT: "${TAG}", VITE_GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}" }
     user: "101:101"
     mem_limit: 32m
     ports: ["127.0.0.1:${WEB_PORT:-8088}:8080"]
@@ -84,6 +84,12 @@ services:
       GATEWAY_INTERNAL_SECRET: ${GATEWAY_INTERNAL_SECRET}
       AUDIT_URL: http://audit:4005
       SYSTEM_KEY: ${SYSTEM_KEY}
+      # Přihlášení přes Google; bez GOOGLE_* v .env tlačítko jen ohlásí nedostupnost.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${PUBLIC_URL}/prihlaseni/google
+    # Jako jediná služba potřebuje ven: kód z přihlášení vyměňuje u accounts.google.com.
+    networks: ["backend", "internet"]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/health"] }
 
   venue:
@@ -172,6 +178,8 @@ networks:
   edge:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+  # Odchozí přístup na internet, připojená je k ní jen auth.
+  internet: {}
 
 volumes:
   db:
