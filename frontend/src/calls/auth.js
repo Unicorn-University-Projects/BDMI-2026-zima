@@ -18,3 +18,23 @@ export async function updateMe({ firstName, surName, phoneNumber }) {
   });
   return data.user;
 }
+
+// ==========================================
+// PŘIHLÁŠENÍ PŘES GOOGLE / MICROSOFT
+// ==========================================
+
+// Vrací { token, user }. Nový uživatel má role = null a musí ji doplnit přes setRole.
+export function signInWithProvider({ provider, code, codeVerifier, nonce }) {
+  return apiFetch('/auth/user/signInWithProvider', {
+    method: 'POST',
+    body: JSON.stringify({ provider, code, codeVerifier, nonce })
+  });
+}
+
+// Vrací NOVÝ token (starý roli neobsahuje) a uživatele.
+export function setRole(role) {
+  return apiFetch('/auth/user/setRole', {
+    method: 'POST',
+    body: JSON.stringify({ role, termsAccepted: true })
+  });
+}
