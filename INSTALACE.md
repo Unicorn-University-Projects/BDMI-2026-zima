@@ -177,9 +177,13 @@ Adresa pro návrat musí být na třech místech **stejná**: u poskytovatele, v
 
 **Google**
 
-1. V [Google Cloud Console](https://console.cloud.google.com/) vytvořte projekt a v části *APIs & Services, OAuth consent screen* nastavte obrazovku souhlasu (typ External, scopes `openid`, `email`, `profile`). Dokud je aplikace v režimu Testing, přidejte do *Test users* účty, kterými se budete přihlašovat.
-2. V *Credentials, Create credentials, OAuth client ID* zvolte typ **Web application**, do *Authorized redirect URIs* zadejte `http://localhost:5173/prihlaseni/google`.
-3. Client ID a Client Secret vložte do `services/auth/.env`:
+V [Google Cloud Console](https://console.cloud.google.com/) vytvořte projekt (např. `PlaySpot`) a otevřete **Google Auth Platform** (dřív *OAuth consent screen*). Nastavení je rozdělené do položek v levém menu:
+
+1. **Branding**: *App name*, *User support email* a *Developer contact information*. Logo ani domény pro localhost nejsou potřeba.
+2. **Audience**: *User type* External, *Publishing status* nechte Testing. V *Test users* přidejte účty, kterými se budete přihlašovat. Ostatním Google přihlášení odmítne.
+3. **Data Access**: není potřeba měnit, scopes `openid`, `email` a `profile` jsou základní.
+4. **Clients**, *Create client*: typ **Web application**, *Authorized JavaScript origins* nechte prázdné, do *Authorized redirect URIs* zadejte `http://localhost:5173/prihlaseni/google`. Client secret je celý vidět jen hned po vytvoření, uložte si ho.
+5. Client ID a Client Secret vložte do `services/auth/.env`:
    ```env
    GOOGLE_CLIENT_ID=…apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=…
