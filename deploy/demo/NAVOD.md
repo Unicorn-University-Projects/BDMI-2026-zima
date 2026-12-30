@@ -71,11 +71,13 @@ Potom `sudo playspot deploy`. Client ID se zapéká do frontendu při sestavení
 proto potřeba nasadit znovu. Bez těchto řádků tlačítko Google jen ohlásí, že přihlášení
 není dostupné.
 
-Jako jediná služba má Auth přístup na internet (síť `internet`), aby mohla ověřit přihlášení
-u Googlu. Kontrola, že se ven dostane (má vypsat začátek JSON):
+Auth sama na internet nevidí. Ke Googlu ji pustí kontejner `egress`, který předává spojení jen na
+`accounts.google.com` a `oauth2.googleapis.com`. Kontrola (první příkaz má vypsat začátek JSON,
+druhý skončit chybou):
 
 ```bash
 sudo docker exec playspot-demo-auth-1 wget -T 5 -qO- https://accounts.google.com/.well-known/openid-configuration | head -c 80
+sudo docker exec playspot-demo-auth-1 wget -T 3 -qO- https://1.1.1.1
 ```
 
 Kontrola ze sekce 3, že web na internet nevidí, platí dál.

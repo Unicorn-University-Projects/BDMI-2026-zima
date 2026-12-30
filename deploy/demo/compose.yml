@@ -88,9 +88,18 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${PUBLIC_URL}/prihlaseni/google
-    # Jako jediná služba potřebuje ven: kód z přihlášení vyměňuje u accounts.google.com.
-    networks: ["backend", "internet"]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/health"] }
+
+  # Průchod ke Googlu pro přihlášení (auth sama na internet ani na server nevidí).
+  egress:
+    <<: *app
+    image: nginxinc/nginx-unprivileged:stable-alpine
+    user: "101:101"
+    mem_limit: 32m
+    volumes: ["./egress/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    networks:
+      backend: { aliases: ["accounts.google.com", "oauth2.googleapis.com"] }
+      internet: {}
 
   venue:
     <<: *app
@@ -178,7 +187,7 @@ networks:
   edge:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
-  # Odchozí přístup na internet, připojená je k ní jen auth.
+  # Odchozí přístup na internet, připojený je k ní jen egress.
   internet: {}
 
 volumes:
