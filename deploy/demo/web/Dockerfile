@@ -5,6 +5,8 @@ COPY package*.json ./
 RUN npm ci
 COPY . .
 ENV VITE_API_URL=/api
+# Client ID není tajné, skončí v JavaScriptu prohlížeče. Prázdné = tlačítko Google jen ohlásí nedostupnost.
+ARG VITE_GOOGLE_CLIENT_ID=
 RUN npm run build
 ARG COMMIT=neznamy
 RUN echo "$COMMIT" > dist/version.txt

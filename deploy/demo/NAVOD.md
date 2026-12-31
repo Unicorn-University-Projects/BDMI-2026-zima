@@ -54,6 +54,34 @@ sudo certbot --apache -d playspot.huuhuu.hu
 
 Na přesměrování HTTP na HTTPS odpověz ano. Certifikát se obnovuje sám.
 
+## 5. Přihlášení přes Google (volitelné)
+
+Klient u Googlu se zakládá podle `INSTALACE.md`, kapitola 4.6. Do jeho *Authorized redirect URIs*
+patří i `https://playspot.huuhuu.hu/prihlaseni/google`.
+
+Client ID a Client secret doplň ručně do `/opt/playspot-demo/.env` (skript ho při dalším
+nasazení nepřepíše):
+
+```env
+GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=…
+```
+
+Potom `sudo playspot deploy`. Client ID se zapéká do frontendu při sestavení, po jeho změně je
+proto potřeba nasadit znovu. Bez těchto řádků tlačítko Google jen ohlásí, že přihlášení
+není dostupné.
+
+Auth sama na internet nevidí. Ke Googlu ji pustí kontejner `egress`, který předává spojení jen na
+`accounts.google.com` a `oauth2.googleapis.com`. Kontrola (první příkaz má vypsat začátek JSON,
+druhý skončit chybou):
+
+```bash
+sudo docker exec playspot-demo-auth-1 wget -T 5 -qO- https://accounts.google.com/.well-known/openid-configuration | head -c 80
+sudo docker exec playspot-demo-auth-1 wget -T 3 -qO- https://1.1.1.1
+```
+
+Kontrola ze sekce 3, že web na internet nevidí, platí dál.
+
 ## Paměť
 
 - Demo v klidu zabere asi 300 MB, pod zátěží kolem 550 MB. Každý kontejner má pevný strop,
